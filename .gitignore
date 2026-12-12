@@ -1,0 +1,6 @@
+webgpu/model
+__pycache__/
+*.pyc
+*.proof
+*.tar.gz
+.DS_Store

@@ -1,0 +1,669 @@
+{
+  "prompt": "Explain in two sentences why public-weight proof of inference is 100x cheaper than ZKML:",
+  "status": {
+    "ready": true,
+    "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+    "model_digest": "144e56699ce5b653a7c5fc574d6398f5ff330ee2c2fd9b4dbdf71a99f854656a",
+    "n_layers": 28,
+    "projections": 197,
+    "vocab_size": 151936,
+    "load_s": 42.01,
+    "gpu": {
+      "gpu_name": "NVIDIA L4",
+      "gpu_uuid": "GPU-82780c6e-d470-1999-ee9e-6f1c4ce991db",
+      "vram_used_mb": 4368,
+      "vram_total_mb": 23034,
+      "temp_c": 45,
+      "power_w": 32.1
+    }
+  },
+  "scenarios": {
+    "honest": {
+      "chat": {
+        "request_id": "req-43048c3c9b",
+        "mode": "honest",
+        "text": " public-weight proof of inference is 100x cheaper than ZKML because it only requires a single round of",
+        "prompt_tokens_n": 23,
+        "gen_tokens_n": 24,
+        "decode_ms": 4952.6,
+        "kv_vs_prefill_diff": 0,
+        "header_model_digest": "144e56699ce5b653a7c5fc574d6398f5ff330ee2c2fd9b4dbdf71a99f854656a",
+        "header_spoofed": false,
+        "edited_tok_info": null,
+        "gpu": {
+          "gpu_name": "NVIDIA L4",
+          "gpu_uuid": "GPU-82780c6e-d470-1999-ee9e-6f1c4ce991db",
+          "vram_used_mb": 4368,
+          "vram_total_mb": 23034,
+          "temp_c": 46,
+          "power_w": 33.8
+        }
+      },
+      "audit": {
+        "request_id": "req-43048c3c9b",
+        "mode": "honest",
+        "prove_stats": {
+          "prefill_replay_ms": 224.51,
+          "prover_crypto_ms": 1640.27,
+          "total_prove_ms": 1891.72,
+          "proof_bytes": 248036,
+          "proof_kb": 242.22
+        },
+        "fleet_1pct_tax_pct": 0.382,
+        "verdict": {
+          "accepted": true,
+          "failed_check": null,
+          "failed_layer": null,
+          "failed_stage": null,
+          "header_digest_matched": true,
+          "embed_ok": true,
+          "layers": [
+            {
+              "layer": 0,
+              "status": "pass",
+              "ms": 22.5
+            },
+            {
+              "layer": 1,
+              "status": "pass",
+              "ms": 22.3
+            },
+            {
+              "layer": 2,
+              "status": "pass",
+              "ms": 22.1
+            },
+            {
+              "layer": 3,
+              "status": "pass",
+              "ms": 22.1
+            },
+            {
+              "layer": 4,
+              "status": "pass",
+              "ms": 22.2
+            },
+            {
+              "layer": 5,
+              "status": "pass",
+              "ms": 22.2
+            },
+            {
+              "layer": 6,
+              "status": "pass",
+              "ms": 22.1
+            },
+            {
+              "layer": 7,
+              "status": "pass",
+              "ms": 22.2
+            },
+            {
+              "layer": 8,
+              "status": "pass",
+              "ms": 22.4
+            },
+            {
+              "layer": 9,
+              "status": "pass",
+              "ms": 24.2
+            },
+            {
+              "layer": 10,
+              "status": "pass",
+              "ms": 25.8
+            },
+            {
+              "layer": 11,
+              "status": "pass",
+              "ms": 23.2
+            },
+            {
+              "layer": 12,
+              "status": "pass",
+              "ms": 22.3
+            },
+            {
+              "layer": 13,
+              "status": "pass",
+              "ms": 22.4
+            },
+            {
+              "layer": 14,
+              "status": "pass",
+              "ms": 22.3
+            },
+            {
+              "layer": 15,
+              "status": "pass",
+              "ms": 22.5
+            },
+            {
+              "layer": 16,
+              "status": "pass",
+              "ms": 22.3
+            },
+            {
+              "layer": 17,
+              "status": "pass",
+              "ms": 22.6
+            },
+            {
+              "layer": 18,
+              "status": "pass",
+              "ms": 22.3
+            },
+            {
+              "layer": 19,
+              "status": "pass",
+              "ms": 22.4
+            },
+            {
+              "layer": 20,
+              "status": "pass",
+              "ms": 22.4
+            },
+            {
+              "layer": 21,
+              "status": "pass",
+              "ms": 22.1
+            },
+            {
+              "layer": 22,
+              "status": "pass",
+              "ms": 22.1
+            },
+            {
+              "layer": 23,
+              "status": "pass",
+              "ms": 22.2
+            },
+            {
+              "layer": 24,
+              "status": "pass",
+              "ms": 22.3
+            },
+            {
+              "layer": 25,
+              "status": "pass",
+              "ms": 22.3
+            },
+            {
+              "layer": 26,
+              "status": "pass",
+              "ms": 22.3
+            },
+            {
+              "layer": 27,
+              "status": "pass",
+              "ms": 22.1
+            }
+          ],
+          "lm_head_ok": true,
+          "logups_ok": true,
+          "argmax_ok": true,
+          "argmax_neg_cnt": 0,
+          "proof_kb": 242.22,
+          "proof_sha256": "b3bce1b394a564d1a1ea4f2b6267b3edf3e68eb918be7f455c43fb95f23cf0b0",
+          "proof_hex_preview": "504f4931af0200007b226d6f64656c5f6964223a225177656e2f5177656e322e",
+          "verify_total_ms": 874.55
+        },
+        "gpu": {
+          "gpu_name": "NVIDIA L4",
+          "gpu_uuid": "GPU-82780c6e-d470-1999-ee9e-6f1c4ce991db",
+          "vram_used_mb": 4482,
+          "vram_total_mb": 23034,
+          "temp_c": 46,
+          "power_w": 30.1
+        }
+      }
+    },
+    "cheat_int4_l5": {
+      "chat": {
+        "request_id": "req-d8ba0d6830",
+        "mode": "cheat_int4_l5",
+        "text": " Public-weight proof of inference is 100x cheaper than ZKML because it only requires a single round of",
+        "prompt_tokens_n": 23,
+        "gen_tokens_n": 24,
+        "decode_ms": 4986.7,
+        "kv_vs_prefill_diff": 0,
+        "header_model_digest": "144e56699ce5b653a7c5fc574d6398f5ff330ee2c2fd9b4dbdf71a99f854656a",
+        "header_spoofed": true,
+        "edited_tok_info": null,
+        "gpu": {
+          "gpu_name": "NVIDIA L4",
+          "gpu_uuid": "GPU-82780c6e-d470-1999-ee9e-6f1c4ce991db",
+          "vram_used_mb": 4482,
+          "vram_total_mb": 23034,
+          "temp_c": 47,
+          "power_w": 34.6
+        }
+      },
+      "audit": {
+        "request_id": "req-d8ba0d6830",
+        "mode": "cheat_int4_l5",
+        "prove_stats": {
+          "prefill_replay_ms": 213.65,
+          "prover_crypto_ms": 1597.87,
+          "total_prove_ms": 1835.6,
+          "proof_bytes": 248426,
+          "proof_kb": 242.6
+        },
+        "fleet_1pct_tax_pct": 0.368,
+        "verdict": {
+          "accepted": false,
+          "failed_check": "L5:gate_proj:public_weight_mismatch",
+          "failed_layer": 5,
+          "failed_stage": "layer",
+          "header_digest_matched": true,
+          "embed_ok": true,
+          "layers": [
+            {
+              "layer": 0,
+              "status": "pass",
+              "ms": 22.5
+            },
+            {
+              "layer": 1,
+              "status": "pass",
+              "ms": 22.3
+            },
+            {
+              "layer": 2,
+              "status": "pass",
+              "ms": 22.1
+            },
+            {
+              "layer": 3,
+              "status": "pass",
+              "ms": 22.1
+            },
+            {
+              "layer": 4,
+              "status": "pass",
+              "ms": 22.3
+            },
+            {
+              "layer": 5,
+              "status": "fail",
+              "detail": "L5:gate_proj:public_weight_mismatch",
+              "failed_proj": "gate_proj"
+            }
+          ],
+          "lm_head_ok": null,
+          "logups_ok": null,
+          "argmax_ok": null,
+          "argmax_neg_cnt": 0,
+          "proof_kb": 242.6,
+          "proof_sha256": "66ccfe18643ac9cfc0ca9ef7a11bb78bc494779b20fb27efc3fbb666bc28c5a2",
+          "proof_hex_preview": "504f4931b10200007b226d6f64656c5f6964223a225177656e2f5177656e322e",
+          "verify_total_ms": 132.05
+        },
+        "gpu": {
+          "gpu_name": "NVIDIA L4",
+          "gpu_uuid": "GPU-82780c6e-d470-1999-ee9e-6f1c4ce991db",
+          "vram_used_mb": 4482,
+          "vram_total_mb": 23034,
+          "temp_c": 47,
+          "power_w": 30.4
+        }
+      }
+    },
+    "cheat_1bit_l17": {
+      "chat": {
+        "request_id": "req-d1defaaec6",
+        "mode": "cheat_1bit_l17",
+        "text": " public-weight proof of inference is 100x cheaper than ZKML because it only requires a single round of",
+        "prompt_tokens_n": 23,
+        "gen_tokens_n": 24,
+        "decode_ms": 4951.6,
+        "kv_vs_prefill_diff": 0,
+        "header_model_digest": "144e56699ce5b653a7c5fc574d6398f5ff330ee2c2fd9b4dbdf71a99f854656a",
+        "header_spoofed": true,
+        "edited_tok_info": null,
+        "gpu": {
+          "gpu_name": "NVIDIA L4",
+          "gpu_uuid": "GPU-82780c6e-d470-1999-ee9e-6f1c4ce991db",
+          "vram_used_mb": 4482,
+          "vram_total_mb": 23034,
+          "temp_c": 48,
+          "power_w": 34.1
+        }
+      },
+      "audit": {
+        "request_id": "req-d1defaaec6",
+        "mode": "cheat_1bit_l17",
+        "prove_stats": {
+          "prefill_replay_ms": 210.52,
+          "prover_crypto_ms": 1616.36,
+          "total_prove_ms": 1850.95,
+          "proof_bytes": 248034,
+          "proof_kb": 242.22
+        },
+        "fleet_1pct_tax_pct": 0.374,
+        "verdict": {
+          "accepted": false,
+          "failed_check": "L17:down_proj:public_weight_mismatch",
+          "failed_layer": 17,
+          "failed_stage": "layer",
+          "header_digest_matched": true,
+          "embed_ok": true,
+          "layers": [
+            {
+              "layer": 0,
+              "status": "pass",
+              "ms": 22.4
+            },
+            {
+              "layer": 1,
+              "status": "pass",
+              "ms": 22.2
+            },
+            {
+              "layer": 2,
+              "status": "pass",
+              "ms": 22.3
+            },
+            {
+              "layer": 3,
+              "status": "pass",
+              "ms": 22.4
+            },
+            {
+              "layer": 4,
+              "status": "pass",
+              "ms": 22.2
+            },
+            {
+              "layer": 5,
+              "status": "pass",
+              "ms": 22.2
+            },
+            {
+              "layer": 6,
+              "status": "pass",
+              "ms": 22.3
+            },
+            {
+              "layer": 7,
+              "status": "pass",
+              "ms": 22.8
+            },
+            {
+              "layer": 8,
+              "status": "pass",
+              "ms": 22.4
+            },
+            {
+              "layer": 9,
+              "status": "pass",
+              "ms": 22.3
+            },
+            {
+              "layer": 10,
+              "status": "pass",
+              "ms": 22.3
+            },
+            {
+              "layer": 11,
+              "status": "pass",
+              "ms": 22.3
+            },
+            {
+              "layer": 12,
+              "status": "pass",
+              "ms": 22.2
+            },
+            {
+              "layer": 13,
+              "status": "pass",
+              "ms": 22.5
+            },
+            {
+              "layer": 14,
+              "status": "pass",
+              "ms": 22.2
+            },
+            {
+              "layer": 15,
+              "status": "pass",
+              "ms": 22.2
+            },
+            {
+              "layer": 16,
+              "status": "pass",
+              "ms": 22.2
+            },
+            {
+              "layer": 17,
+              "status": "fail",
+              "detail": "L17:down_proj:public_weight_mismatch",
+              "failed_proj": "down_proj"
+            }
+          ],
+          "lm_head_ok": null,
+          "logups_ok": null,
+          "argmax_ok": null,
+          "argmax_neg_cnt": 0,
+          "proof_kb": 242.22,
+          "proof_sha256": "0eefc1f2b530816c8e3624f0ca2d1b64648d2e12aac27249b5b03eacf4ed4e26",
+          "proof_hex_preview": "504f4931af0200007b226d6f64656c5f6964223a225177656e2f5177656e322e",
+          "verify_total_ms": 407.86
+        },
+        "gpu": {
+          "gpu_name": "NVIDIA L4",
+          "gpu_uuid": "GPU-82780c6e-d470-1999-ee9e-6f1c4ce991db",
+          "vram_used_mb": 4482,
+          "vram_total_mb": 23034,
+          "temp_c": 48,
+          "power_w": 31.1
+        }
+      }
+    },
+    "cheat_last_token": {
+      "chat": {
+        "request_id": "req-e41bdf897f",
+        "mode": "cheat_last_token",
+        "text": " public-weight proof of inference is 100x cheaper than ZKML because it only requires a single round al",
+        "prompt_tokens_n": 23,
+        "gen_tokens_n": 24,
+        "decode_ms": 4987.6,
+        "kv_vs_prefill_diff": 0,
+        "header_model_digest": "144e56699ce5b653a7c5fc574d6398f5ff330ee2c2fd9b4dbdf71a99f854656a",
+        "header_spoofed": false,
+        "edited_tok_info": {
+          "orig_token": " of",
+          "forged_token": " al",
+          "orig_id": 315,
+          "forged_id": 452
+        },
+        "gpu": {
+          "gpu_name": "NVIDIA L4",
+          "gpu_uuid": "GPU-82780c6e-d470-1999-ee9e-6f1c4ce991db",
+          "vram_used_mb": 4482,
+          "vram_total_mb": 23034,
+          "temp_c": 49,
+          "power_w": 34.5
+        }
+      },
+      "audit": {
+        "request_id": "req-e41bdf897f",
+        "mode": "cheat_last_token",
+        "prove_stats": {
+          "prefill_replay_ms": 210.8,
+          "prover_crypto_ms": 1606.15,
+          "total_prove_ms": 1841.15,
+          "proof_bytes": 248035,
+          "proof_kb": 242.22
+        },
+        "fleet_1pct_tax_pct": 0.369,
+        "verdict": {
+          "accepted": false,
+          "failed_check": "argmax_violation (neg_cnt=13127 of 151,936 vocab)",
+          "failed_layer": null,
+          "failed_stage": "argmax",
+          "header_digest_matched": true,
+          "embed_ok": true,
+          "layers": [
+            {
+              "layer": 0,
+              "status": "pass",
+              "ms": 22.6
+            },
+            {
+              "layer": 1,
+              "status": "pass",
+              "ms": 22.4
+            },
+            {
+              "layer": 2,
+              "status": "pass",
+              "ms": 22.4
+            },
+            {
+              "layer": 3,
+              "status": "pass",
+              "ms": 22.7
+            },
+            {
+              "layer": 4,
+              "status": "pass",
+              "ms": 22.4
+            },
+            {
+              "layer": 5,
+              "status": "pass",
+              "ms": 22.4
+            },
+            {
+              "layer": 6,
+              "status": "pass",
+              "ms": 22.5
+            },
+            {
+              "layer": 7,
+              "status": "pass",
+              "ms": 22.2
+            },
+            {
+              "layer": 8,
+              "status": "pass",
+              "ms": 22.2
+            },
+            {
+              "layer": 9,
+              "status": "pass",
+              "ms": 22.4
+            },
+            {
+              "layer": 10,
+              "status": "pass",
+              "ms": 22.2
+            },
+            {
+              "layer": 11,
+              "status": "pass",
+              "ms": 22.5
+            },
+            {
+              "layer": 12,
+              "status": "pass",
+              "ms": 22.3
+            },
+            {
+              "layer": 13,
+              "status": "pass",
+              "ms": 22.4
+            },
+            {
+              "layer": 14,
+              "status": "pass",
+              "ms": 22.4
+            },
+            {
+              "layer": 15,
+              "status": "pass",
+              "ms": 22.5
+            },
+            {
+              "layer": 16,
+              "status": "pass",
+              "ms": 22.5
+            },
+            {
+              "layer": 17,
+              "status": "pass",
+              "ms": 22.3
+            },
+            {
+              "layer": 18,
+              "status": "pass",
+              "ms": 22.4
+            },
+            {
+              "layer": 19,
+              "status": "pass",
+              "ms": 22.5
+            },
+            {
+              "layer": 20,
+              "status": "pass",
+              "ms": 22.7
+            },
+            {
+              "layer": 21,
+              "status": "pass",
+              "ms": 22.6
+            },
+            {
+              "layer": 22,
+              "status": "pass",
+              "ms": 22.5
+            },
+            {
+              "layer": 23,
+              "status": "pass",
+              "ms": 22.5
+            },
+            {
+              "layer": 24,
+              "status": "pass",
+              "ms": 22.4
+            },
+            {
+              "layer": 25,
+              "status": "pass",
+              "ms": 22.5
+            },
+            {
+              "layer": 26,
+              "status": "pass",
+              "ms": 22.4
+            },
+            {
+              "layer": 27,
+              "status": "pass",
+              "ms": 22.5
+            }
+          ],
+          "lm_head_ok": true,
+          "logups_ok": true,
+          "argmax_ok": false,
+          "argmax_neg_cnt": 13127,
+          "proof_kb": 242.22,
+          "proof_sha256": "4d71359502387796883d4668e469339fa98b0532aab80425158b9190478f29fe",
+          "proof_hex_preview": "504f4931ae0200007b226d6f64656c5f6964223a225177656e2f5177656e322e",
+          "verify_total_ms": 708.51
+        },
+        "gpu": {
+          "gpu_name": "NVIDIA L4",
+          "gpu_uuid": "GPU-82780c6e-d470-1999-ee9e-6f1c4ce991db",
+          "vram_used_mb": 4482,
+          "vram_total_mb": 23034,
+          "temp_c": 49,
+          "power_w": 31.0
+        }
+      }
+    }
+  }
+}
