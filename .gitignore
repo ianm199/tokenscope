@@ -9,3 +9,10 @@ crates/tokenscope-core/target/
 *.egg-info/
 dist/
 build/
+_site/
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.log
+paper/*.out
+

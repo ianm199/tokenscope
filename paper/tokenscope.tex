@@ -1,0 +1,327 @@
+\documentclass[11pt,twocolumn]{article}
+\usepackage[margin=0.8in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{enumitem}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=teal!70!black,
+  citecolor=teal!70!black,
+  urlcolor=teal!70!black
+}
+
+\newtheorem{definition}{Definition}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+\newtheorem{remark}{Remark}
+
+\title{\textbf{TokenScope: Sub-Second Public-Weight Proof-of-Inference for Large Language Models via Associative Exact-INT8 Arithmetic and Post-Hoc Prefill Replay}}
+
+\author{
+  Ian McLaughlin \\
+  \texttt{50029473+ianm199@users.noreply.github.com} \\
+  \url{https://github.com/ianm199/tokenscope}
+}
+
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Untrusted inference providers serving open-weight large language models can silently downgrade weight precision to 4-bit quantization, swap checkpoints for smaller models, inject covert fine-tuning adapters, or alter returned tokens while spoofing HTTP model-digest headers. Existing zero-knowledge machine learning (zkML) systems such as \textsc{zkLLM} and \textsc{DeepProve} target private weights and incur heavy polynomial commitment costs, whereas floating-point locality-sensitive hashing schemes face rounding noise floors caused by non-associative \texttt{BF16} arithmetic.
+
+We present \textbf{TokenScope} (\texttt{TS01}), a public-weight cryptographic Proof-of-Inference protocol and end-to-end serving stack. TokenScope rests on two mechanisms. First, every transformer layer executes in associative exact integer arithmetic (\texttt{int8} $\times$ \texttt{int8} $\to$ \texttt{int32} matrix multiplication, \texttt{Q14} residual stream, \texttt{Q22} fixed-point scales, and canonical 65{,}536-entry integer lookup tables), making token-by-token KV-cache decode produce 0-bit identical \texttt{int32} logits to a single parallel causal-prefill pass over the completed transcript. Second, because model weights are public, the prover drops polynomial commitments and runs a 28-layer interactive proof over the Mersenne-61 prime field $\mathbb{F}_{2^{61}-1}$ compiled via SHA-256 Fiat--Shamir, combining 281 degree-2 Sumchecks, direct public-weight multilinear openings, an unbroken 28-layer residual chain, four global Hab\"ock LogUp arguments, and 16-bit limb range proofs with zero trusted scalar flags.
+
+Because prefill replay is associative and post-hoc, 99\% of production requests incur zero proving overhead on the hot path; auditing 1\% of completed turns at random adds 0.19\%--0.31\% fleet compute. On a single NVIDIA L4 GPU, TokenScope proves a complete 28-layer \texttt{Qwen2.5-7B-Instruct} turn in \textbf{995.7\,ms} (722.5\,KB proof) and verifies it zero-trust on GPU in \textbf{221.6\,ms}. A zero-dependency pure-Rust verifier (\texttt{tokenscope-core}) checks the full 28-layer \texttt{TS01} transcript, all 281 Sumchecks, and all four canonical LogUp tables for \texttt{Qwen2.5-1.5B-Instruct} on CPU in \textbf{7.31\,ms}. Across seven live provider and malicious-prover attacks---including silent \texttt{INT4}, checkpoint swap, 1-step covert LoRA, single-bit tamper in 7B weights, last-token forgery, broken inter-layer wiring, and forged remainder limbs---TokenScope catches 7/7 attacks with zero false positives. We also ship an out-of-tree \texttt{vLLM} plugin verified bit-exact under continuous batching ($B=1\dots 16$) and a live browser WebGPU prover for 30-layer \texttt{SmolLM2-135M}.
+\end{abstract}
+
+\section{Introduction}
+
+Open-weight large language models such as Qwen2.5~\cite{yang2024qwen25} and SmolLM2~\cite{allal2025smollm2} are increasingly served through multi-provider API routers, decentralized compute markets, and regulated inference clusters. In these deployments, a client submits a prompt $p$ and receives generated tokens $g$ alongside an asserted model identifier. Without cryptographic verification, an untrusted provider has strong economic incentives to cheat: quantizing weights from 8-bit to 4-bit halves memory bandwidth, swapping to a smaller model cuts FLOPs by an order of magnitude, injecting an unapproved LoRA adapter biases outputs, and post-editing generated tokens alters completions while leaving serving headers intact.
+
+The same verification primitive also appears in AI compute governance proposals~\cite{shavit2023chinchilla,sastry2024computing,kokotajlo2025ai2027}, where auditors seek to verify that deployed inference clusters execute approved model weights and return faithful completions. Software proof-of-inference establishes an exact cryptographic binding between public weights, prompts, and returned tokens, while clarifying the boundary where hardware metering remains necessary to bound spare off-ledger compute.
+
+Prior work leaves a wide practical gap between cryptographic soundness and serving throughput:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Zero-knowledge ML (zkML).} Systems such as \textsc{zkLLM}~\cite{sun2024zkllm} and \textsc{DeepProve}~\cite{gailly2026deepprove} prove inference for \emph{private} model weights. Hiding weights requires cryptographic polynomial commitments over billions of parameters, adding tens to hundreds of seconds per forward pass and gigabytes of commitment memory.
+  \item \textbf{Floating-point heuristic audits.} Activation-hashing approaches such as \textsc{TOPLOC}~\cite{ong2025toploc} operate on standard \texttt{BF16} engines. Floating-point addition is non-associative across batch sizes, warp reduction orders, and KV-cache decode versus prefill kernels, creating a 0.5\%--1.5\% relative rounding noise floor. Any audit threshold tolerant enough to avoid false positives on honest batching fluctuations can be evaded by subtle 1-step LoRA weight edits or targeted single-weight modifications.
+  \item \textbf{Hardware enclaves (TEEs).} Confidential computing GPUs (e.g., NVIDIA H100 CC) rely on vendor silicon attestation and specific datacenter SKUs, offering zero third-party mathematical verification once a token leaves the enclave.
+\end{itemize}
+
+\paragraph{Key Insight.} For open-weight models and audited checkpoints, the weights $W$ are \emph{public}. Removing zero-knowledge eliminates polynomial commitments entirely: the verifier holds $W$ directly and evaluates the multilinear extension $\widetilde{W}(r_{\mathrm{col}}, r_k)$ in $\mathbb{F}_{2^{61}-1}$ at the single random point produced by the Sumcheck protocol~\cite{lund1992algebraic,thaler2022proofs}. Pairing this public-weight observation with \emph{associative exact integer serving} unlocks a second systems multiplier: because integer dot products are bit-exact across batch sizes and kernel shapes, autoregressive KV-cache decode produces 0-bit identical \texttt{int32} logits to a single parallel causal-prefill pass over $\mathrm{seq} = p \,\|\, g_{:-1}$. A router therefore runs 99\% of requests at full speed with zero proving hooks, then challenges a random 1\% of completed turns \emph{after} receiving the tokens.
+
+\paragraph{Contributions.}
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Associative Exact-INT8 Engine (\texttt{TS01}).} A deterministic transformer execution engine (\texttt{Q14} residual stream, \texttt{Q22} fixed-point scales, four canonical 65{,}536-entry LUTs, and a fused warp-parallel \texttt{\_\_dp4a} GEMV kernel) with 0-bit equivalence between KV-cache decode, padded Tensor Core prefill, and continuous batching ($B=1\dots 16$), plus deterministic $T>0$ sampling via a SHA-256 counter PRNG and exact integer CDF.
+  \item \textbf{Hardened \texttt{TS01} Public-Weight Proof System.} A complete 28-layer interactive proof over $\mathbb{F}_{2^{61}-1}$ with an unbroken inter-layer residual chain, 281 degree-2 Sumchecks, unified MatMul-to-Scale-Bind evaluation, 16-bit limb range proofs via global Hab\"ock LogUp~\cite{habock2022multivariate} covering all 197 requantization remainders and all 151{,}936-vocab \texttt{argmax} gaps with zero trusted scalar flags, and a zero-\texttt{zlib} wire format.
+  \item \textbf{Sub-Second GPU Prover, GPU Verifier, Pure-Rust CLI, and vLLM Plugin.} Measured on an NVIDIA L4: \textbf{995.7\,ms} full 28-layer \texttt{Qwen2.5-7B} proving, \textbf{221.6\,ms} GPU-native zero-trust verification, \textbf{7.31\,ms} zero-dependency pure-Rust CPU transcript and LogUp verification (\texttt{crates/tokenscope-core}), an out-of-tree \texttt{vllm.general\_plugins} integration, and a live browser WebGPU prover for 30-layer \texttt{SmolLM2-135M}.
+  \item \textbf{Empirical Falsification \& Adversarial Evaluation.} We report 7/7 caught attacks across live server cheats and malicious-prover transcript forgeries, as well as two candid negative measurements: Python/CuPy launch overhead in eager $M=1$ \texttt{\_\_dp4a} decode, and perplexity degradation under naive weight-only SmoothQuant without paired \texttt{RMSNorm} inverse-scale absorption.
+\end{enumerate}
+
+\section{Threat Model and Scope Boundaries}
+
+\subsection{Parties and Security Game}
+An untrusted inference provider $\mathcal{P}$ holds a GPU cluster and advertises serving of a public model $M$ identified by its canonical quantized digest $H(M)$. An auditor or router $\mathcal{V}$ holds public weights $M$, sends prompts $p$, receives claimed completions $g$, and may issue an unannounced post-hoc challenge $\mathsf{Prove}(p, g)$ within a retention window (e.g., 60\,s).
+
+We model a computationally bounded adversarial provider $\mathcal{P}^*$ who may:
+\begin{enumerate}[leftmargin=*,itemsep=1pt]
+  \item Downgrade weights (e.g., \texttt{INT4} or pruning) on any subset of layers while spoofing the HTTP digest header $H(M)$;
+  \item Swap to a cheaper checkpoint or inject a rank-$r$ covert LoRA perturbation;
+  \item Flip a single \texttt{INT8} weight entry in any layer;
+  \item Run honest weights and alter any returned output token, including the final token outside the prefill input sequence $\mathrm{seq}$;
+  \item Run a modified prover software stack that attempts to forge intermediate residual evaluations, Scale-Bind remainders, or \texttt{argmax} gap counters.
+\end{enumerate}
+
+\begin{definition}[Public-Weight Inference Soundness]
+Let $F_M(p)$ denote the deterministic exact-\texttt{INT8} forward execution of public model $M$ on prompt $p$ (extended with client seed $\sigma$ for $T>0$). A non-interactive argument $(\mathcal{P}, \mathcal{V})$ achieves $\varepsilon$-soundness if for any PPT adversary $\mathcal{P}^*$ outputting $(p, g, \pi)$ with $g \neq F_M(p)$,
+\[
+  \Pr\bigl[\mathcal{V}(M, p, g, \pi) = \mathsf{ACCEPT}\bigr] \le \varepsilon.
+\]
+\end{definition}
+
+\subsection{Explicit Scope Boundaries}
+Clear boundaries prevent over-claiming:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Sampling temperature.} Greedy decoding ($T=0$) locks the exact output token string via the 151{,}936-vocab \texttt{argmax} proof. At $T>0$, \texttt{TS01} locks the exact integer logits and enforces deterministic token selection when paired with a client-supplied PRNG seed $\sigma$ (Section~\ref{sec:sampling}).
+  \item \textbf{Hardware metering boundary.} Proving that returned tokens $g$ came from exact public weights $M$ certifies the audited inference transcript. Bounding whether a sovereign chip owner runs separate unauthorized workloads on idle cycles or unlisted GPUs requires physical hardware metering or secure telemetry~\cite{shavit2023chinchilla,sastry2024computing}.
+  \item \textbf{Remaining witness wiring (\texttt{TS01} vs.\ \texttt{TS02}).} \texttt{TS01} eliminates all trusted scalar flags, enforces an unbroken 28-layer residual chain, checks all 197 public weight openings, and proves all Scale-Bind and \texttt{argmax} range bounds via LogUp. Full backward GKR reduction of every linear Sumcheck's activation opening $f_u = \widetilde{X}(r_{\mathrm{row}}, r_k)$ through \texttt{RMSNorm}, \texttt{RoPE}, \texttt{SiLU}, and \texttt{Attention} is left to \texttt{TS02} (Section~\ref{sec:limitations}).
+\end{itemize}
+
+\section{Why Floating-Point Audits Fail}
+\label{sec:fp-failure}
+
+Standard LLM serving engines execute matrix multiplications in \texttt{BF16} or \texttt{FP16} with \texttt{FP32} accumulation. Because IEEE-754 floating-point addition is non-associative, changing batch size ($B=1$ decode versus $B=16$ continuous batching versus $S=64$ prefill) or selecting a Split-K versus warp-tiled GEMM schedule alters rounding order.
+
+We measured this directly on NVIDIA L4 and WebGPU hardware:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Batch-size drift.} Across \texttt{BF16} cuBLAS GEMM schedules on identical inputs, activations diverge by up to $0.0625$--$0.125$ in L$_\infty$ norm, causing downstream greedy token flips on borderline logits.
+  \item \textbf{Rounding noise floor hides covert LoRA.} Implementing Freivalds' matrix-multiplication check~\cite{freivalds1979fast} in \texttt{BF16} across 60 attention projections of \texttt{SmolLM2-135M} yields a median relative residual of $0.5\%$--$1.5\%$ on \emph{honest} execution. Injecting a 1-step covert LoRA edit ($\pm 1$ on $0.6\%$ of \texttt{INT8} weights) produces fluent text whose \texttt{BF16} Freivalds residual stays completely submerged inside the honest rounding floor ($0/60$ layers flagged). Under exact integer arithmetic modulo $2^{31}-1$, the identical honest pass yields $0/60$ mismatches while the covert LoRA triggers $60/60$ layers with thousands of exact row mismatches.
+\end{itemize}
+
+Exact integer arithmetic removes the rounding floor entirely: any 1-bit divergence in a weight or intermediate integer triggers a nonzero discrepancy modulo $p = 2^{61}-1$ with probability at least $1 - O(\log K / p)$.
+
+\section{Associative Exact-INT8 Engine (\texttt{TS01})}
+
+\subsection{Fixed-Point Linear Layer and Kernel Parity}
+All residual activations reside in signed \texttt{Q14} \texttt{int32} ($1.0 \equiv 2^{14} = 16{,}384$). For an input matrix $X \in \mathbb{Z}^{M \times K}$ and public offline-quantized weight $W \in [-127, 127]^{N \times K}$ with per-channel \texttt{Q22} multiplier $m_W \in \mathbb{Z}_{>0}^N$ and \texttt{Q14} bias $b \in \mathbb{Z}^N$:
+\begin{align}
+  s_X[i] &= \max\!\left(1,\, \left\lfloor \frac{\max_k |X[i,k]| + 126}{127} \right\rfloor\right), \\
+  \hat{X}[i,k] &= \mathrm{clamp}\!\left(\mathrm{round\_half\_away}\!\left(\frac{X[i,k]}{s_X[i]}\right), -127, 127\right), \\
+  A[i,j] &= \sum_{k=0}^{K-1} \mathrm{int32}(\hat{X}[i,k]) \cdot \mathrm{int32}(W[j,k]), \\
+  \mathrm{num}[i,j] &= \mathrm{int64}(A[i,j]) \cdot s_X[i] \cdot m_W[j] + 2^{21}, \\
+  q[i,j] &= \left\lfloor \frac{\mathrm{num}[i,j]}{2^{22}} \right\rfloor, \quad r[i,j] = \mathrm{num}[i,j] - 2^{22} q[i,j], \\
+  Y[i,j] &= \mathrm{int32}(q[i,j]) + b[j], \quad 0 \le r[i,j] < 2^{22}.
+\end{align}
+
+Because exact 32-bit integer addition is associative and commutative (and $K \cdot 127^2 \ll 2^{31}-1$ for all transformer hidden dimensions up to $K = 131{,}072$), $A[i,j]$ is mathematically invariant to thread tiling, batch size, and reduction order.
+
+\paragraph{Fused \texttt{\_\_dp4a} GEMV vs.\ Tensor Core Parity.} For prefill ($M > 8$), TokenScope dispatches padded \texttt{torch.\_int\_mm} on Tensor Cores. For decode ($M \le 8$), TokenScope provides a custom warp-parallel \texttt{\_\_dp4a} CUDA kernel (\texttt{fused\_dp4a\_exact\_linear\_q14}) that fuses packed 4-byte \texttt{int8} dot products with the exact \texttt{Q22} floor-shift epilogue and bias addition. Verified on \texttt{Qwen2.5-1.5B} and \texttt{Qwen2.5-7B}, both kernels match with \texttt{0}-bit difference across every layer and projection.
+
+\subsection{Canonical 65{,}536-Entry Lookup Tables}
+All nonlinearities (\texttt{RMSNorm} inverse square root with even-exponent normalization via \texttt{\_\_clzll}, \texttt{SiLU}, and causal attention \texttt{exp}) evaluate against deterministic 65{,}536-entry \texttt{int32} tables rounded with IEEE-754 \texttt{round\_ties\_even}. A fourth identity table $\mathrm{id\_u16}[j] = j$ supports 16-bit range proofs. Table~\ref{tab:luts} lists the frozen SHA-256 digests verified identically in CUDA/Python and pure Rust.
+
+\begin{table}[t]
+\centering
+\caption{Canonical 65{,}536-entry \texttt{TS01} lookup tables and frozen SHA-256 digests (\texttt{vectors/golden\_v1.json}).}
+\label{tab:luts}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Table & Formula ($j \in [0, 65535]$) & SHA-256 Prefix \\
+\midrule
+\texttt{inv\_rms\_q14} & $\mathrm{rint}(2^{14}/\sqrt{1 + 3j/65535})$ & \texttt{7e0edc9b787f5c95...} \\
+\texttt{silu\_q9}      & $\mathrm{rint}(512 x/(1+e^{-x})),\, x\!\in\![-16,16]$ & \texttt{a348deee58c8e70f...} \\
+\texttt{exp\_q14}      & $\mathrm{rint}(2^{14} e^{-16j/65535})$ & \texttt{9fbfa4dd3f99381e...} \\
+\texttt{id\_u16}       & $j$ & \texttt{4a35a59aabf394ad...} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Deterministic $T > 0$ Sampling}
+\label{sec:sampling}
+When decoding at temperature $T > 0$ with nucleus threshold $\mathrm{top\_p}$ and client-supplied seed $\sigma$, \texttt{sample\_deterministic\_i32} maps exact integer logits through the canonical \texttt{exp\_q14} table, applies a deterministic \texttt{int64} cumulative-mass cutoff, draws a uniform 64-bit integer from $\mathrm{SHA256}(\texttt{"TOKENSCOPE-SAMPLE-V1"} \,\|\, \sigma \,\|\, \mathrm{u64\_le}(\mathrm{step}))$, and selects the token via exact integer CDF search. Both provider and auditor reproduce identical token trajectories with 0-bit drift.
+
+\section{The \texttt{TS01} Proof Protocol}
+
+All arithmetic executes in the Mersenne-61 prime field $\mathbb{F}_p$ with $p = 2^{61}-1$. Signed integers embed via $x \mapsto x \bmod p$. All challenges are derived from a domain-separated SHA-256 Fiat--Shamir transcript~\cite{fiat1986prove} initialized with domain string \texttt{TOKENSCOPE-TS01-M61}, absorbing \texttt{model\_digest}, \texttt{seq\_tokens} (length $S$), \texttt{gen\_tokens} (length $S_g$), and \texttt{claimed\_max\_logits}.
+
+\subsection{Shared 28-Layer Residual Chain}
+The verifier samples one shared residual coordinate $(r_{ws}, r_{wd}) \in \mathbb{F}_p^{\lceil\log_2 S\rceil} \times \mathbb{F}_p^{\lceil\log_2 D\rceil}$ once from the transcript and computes $\mathrm{embed\_eval} = \widetilde{E}(r_{ws}, r_{wd})$ directly from its own public embedding table $E = \mathrm{embed\_q14}[\mathrm{seq}]$. For every layer $\ell \in \{0,\dots,L-1\}$, the proof supplies $(\mathrm{res\_in}_\ell, o_\ell, \mathrm{down}_\ell, \mathrm{res\_out}_\ell)$ evaluated at $(r_{ws}, r_{wd})$ and the verifier enforces:
+\begin{align}
+  \mathrm{res\_in}_0 &= \mathrm{embed\_eval}, \qquad \mathrm{res\_in}_\ell = \mathrm{res\_out}_{\ell-1}, \\
+  \mathrm{res\_out}_\ell &\equiv \mathrm{res\_in}_\ell + o_\ell + \mathrm{down}_\ell \pmod{p}.
+\end{align}
+Any tampering with an inter-layer residual claim breaks the chain immediately.
+
+\subsection{Public-Weight Sumchecks (281 Instances)}
+For each of the $7L + 1 = 197$ linear projections (\texttt{q, k, v, o, gate, up, down} across 28 layers plus \texttt{lm\_head}) and $3L = 84$ causal attention matmuls (\texttt{QK}, \texttt{PV\_hi}, \texttt{PV\_lo}), the prover runs the degree-2 Sumcheck protocol~\cite{lund1992algebraic,thaler2022proofs} on
+\[
+  \widetilde{A}(r_{\mathrm{row}}, r_{\mathrm{col}}) = \sum_{k \in \{0,1\}^{\log K}} \widetilde{\hat{X}}(r_{\mathrm{row}}, k) \cdot \widetilde{W}(r_{\mathrm{col}}, k).
+\]
+In each round $j \in [0, \log K - 1]$, the prover sends three field evaluations $(s_0, s_1, s_2)$ of the univariate quadratic $g_j(t)$; the verifier checks $s_0 + s_1 \equiv \mathrm{claim} \pmod p$, derives challenge $c_j$, and updates the target via quadratic Lagrange interpolation. After the final round, the prover outputs $(f_u, f_v)$ with $f_u f_v \equiv \mathrm{claim} \pmod p$. For all 197 weight projections, the GPU verifier constructs $\mathrm{eq}(r_{\mathrm{col}})$ and $\mathrm{eq}(r_k)$ on-device via \texttt{build\_eq\_gpu} and independently computes $\widetilde{W}_{\mathrm{pub}}(r_{\mathrm{col}}, r_k)$ against its own public weight matrix, enforcing $\widetilde{W}_{\mathrm{pub}}(r_{\mathrm{col}}, r_k) = f_v$.
+
+\subsection{Unified Scale-Bind and 16-Bit Limb Range Proofs}
+To bind exact \texttt{int32} accumulators to \texttt{Q14} outputs without trusted error flags, \texttt{TS01} evaluates the requantization identity at the exact Sumcheck coordinate $(r_{\mathrm{row}}, r_{\mathrm{col}})$ and decomposes each remainder $r \in [0, 2^{22}-1]$ into two 16-bit limbs:
+\[
+  r_{\mathrm{lo}} = r \mathbin{\&} \texttt{0xffff}, \qquad r_{\mathrm{hi}} = r \gg 16, \qquad r_{\mathrm{hi}}^{\star} = 1024 \cdot r_{\mathrm{hi}}.
+\]
+Proving $r_{\mathrm{lo}} \in [0, 65535]$ and $r_{\mathrm{hi}}^{\star} \in [0, 65535]$ forces $0 \le r_{\mathrm{hi}} \le 63$ and therefore $0 \le r < 2^{22}$ using the single 16-bit identity table \texttt{id\_u16}. The verifier checks
+\[
+  \mathrm{num\_eval} \equiv 2^{22}\,\mathrm{q\_eval} + 2^{16}\,\mathrm{rhi\_eval} + \mathrm{rlo\_eval} \pmod{p}
+\]
+and feeds every $(r_{\mathrm{lo}}, r_{\mathrm{hi}}^{\star})$ into the global \texttt{range\_u16} LogUp argument.
+
+\subsection{Zero-Flag 151{,}936-Vocab \texttt{argmax} Proof}
+To stop a server from running honest weights and altering the returned output token, the prover must prove that for every generated position $g \in [0, S_g-1]$ and vocabulary index $v \in [0, V-1]$ ($V = 151{,}936$),
+\[
+  \mathrm{gap}[g, v] = \mathrm{claimed\_max\_logits}[g] - \mathrm{logits}[g, v] \ge 0.
+\]
+We decompose $\mathrm{gap}[g,v] = 2^{16}\mathrm{hi}[g,v] + \mathrm{lo}[g,v]$ and feed all $\mathrm{hi}$ and $\mathrm{lo}$ limbs into the same global \texttt{range\_u16} LogUp table. Any negative gap wraps in unsigned arithmetic and violates the LogUp pole identity ($\mathrm{LHS} \neq \mathrm{RHS}$). At transcript challenge $(r_{ag}, r_{av})$, the verifier directly computes $\mathrm{ver\_max\_eval} = \bigl(\sum_v \mathrm{eq}(r_{av}, v)\bigr)\bigl(\sum_g \mathrm{eq}(r_{ag}, g)\,\mathrm{claimed\_max\_logits}[g]\bigr) \bmod p$ and checks both $\mathrm{ver\_max\_eval} = \mathrm{max\_eval}$ and $\mathrm{max\_eval} - \mathrm{logits\_eval} \equiv 2^{16}\mathrm{hi\_eval} + \mathrm{lo\_eval} \pmod p$.
+
+\subsection{Four Global Hab\"ock LogUp Arguments}
+For each lookup table $T \in \{\texttt{inv\_rms\_q14}, \texttt{silu\_q9}, \texttt{exp\_q14}, \texttt{id\_u16}\}$, the prover aggregates all query pairs $(x_i, y_i)$ across all 28 layers into one global logarithmic-derivative identity~\cite{habock2022multivariate}:
+\[
+  \sum_{i=1}^{N_T} \frac{1}{\alpha + x_i + \beta y_i} \equiv \sum_{j=0}^{65535} \frac{m_j}{\alpha + j + \beta T[j]} \pmod{p},
+\]
+where $m_j$ is the multiplicity of table bin $j$. Challenges $(\alpha, \beta)$ are squeezed after absorbing the histogram $(j, m_j)$ (and for \texttt{range\_u16}, squeezed upfront before accumulating streaming limbs across layers). The verifier independently recomputes the right-hand side against canonical $T$ using Montgomery batch inversion in a single field inversion.
+
+\begin{theorem}[Soundness Bound of \texttt{TS01} Components]
+In the random oracle model over $\mathbb{F}_p$ ($p = 2^{61}-1$), each degree-2 Sumcheck over $K$ variables has soundness error at most $2\lceil\log_2 K\rceil / p$, each public-weight multilinear opening check has error at most $(\lceil\log_2 N\rceil + \lceil\log_2 K\rceil)/p$ by Schwartz--Zippel~\cite{schwartz1980fast}, and each global LogUp argument over $N_T$ lookups has error at most $(N_T + 65536)/p$. Across all 281 Sumchecks and four global LogUps for a 64-token \texttt{Qwen2.5-7B} turn ($N_{\mathrm{rng}} \approx 4\times 10^7$), the union-bound soundness error is $< 2^{-35}$ per single field pass and $< 2^{-96}$ when repeated over $\mathbb{F}_{p^2}$.
+\end{theorem}
+
+\section{Systems Architecture}
+
+\subsection{Post-Hoc Prefill Replay and Slashing Economics}
+Because decode and single-pass prefill produce 0-bit identical logits, serving runs completely unhooked on 99\% of requests. Only the lightweight tuple $(\mathrm{req\_id}, p, g)$ is stored in a 60-second ring buffer ($<5$\,MB RAM for 4{,}096 turns). When a router challenges 1\% of completed turns at random, the provider replays the turn in one parallel pass ($\sim 240$\,ms on 7B) on a separate CUDA stream and returns the \texttt{TS01} proof. At a 1\% random audit rate, a provider who cheats on every request is caught with probability $1 - 0.99^{459} > 99\%$ within 459 requests, while honest fleet compute overhead stays at \textbf{0.19\%--0.31\%}.
+
+\subsection{Zero-Fork Out-of-Tree \texttt{vLLM} Plugin}
+Forking \texttt{vLLM}~\cite{kwon2023vllm} creates heavy rebase burden. TokenScope instead packages an out-of-tree plugin via Python entry points (\texttt{[project.entry-points."vllm.general\_plugins"]}) in \texttt{tokenscope/vllm\_plugin.py}. Installing \texttt{tokenscope} registers \texttt{--quantization tokenscope\_int8} (\texttt{TokenScopeInt8Config} and \texttt{TokenScopeLinearMethod}) directly into stock \texttt{vLLM}, paired with \texttt{TokenScopeRequestRingBuffer}, \texttt{TokenScopeAuditSidecar}, and a FastAPI mount for \texttt{POST /v1/audit/prove}.
+
+\subsection{Zero-Dependency Pure-Rust Verifier}
+The \texttt{TS01} binary format omits \texttt{zlib} and \texttt{pickle}, using sparse (\texttt{mode=0}) or dense (\texttt{mode=1}) multiplicity tables. Our standalone crate \texttt{crates/tokenscope-core} compiles with zero external Cargo dependencies (implementing FIPS 180-4 SHA-256, $\mathbb{F}_{2^{61}-1}$ arithmetic, Montgomery batch inversion, canonical LUT generation, and full \texttt{TS01} parsing), producing a native \texttt{tokenscope-verify} CLI executable in $<6$\,s.
+
+\section{Empirical Evaluation}
+
+All CUDA benchmarks ran on a single NVIDIA L4 GPU (24\,GB VRAM, PyTorch + CuPy). Pure-Rust CPU benchmarks ran on a single desktop x86-64 core (\texttt{rustc 1.95.0 --release}). WebGPU benchmarks ran in Chromium on a laptop GPU with 30-layer \texttt{SmolLM2-135M-Instruct}~\cite{allal2025smollm2}.
+
+\subsection{End-to-End Proving and Verification Latency}
+Table~\ref{tab:perf} summarizes our measured \texttt{TS01} timings. Moving multilinear \texttt{eq} table construction from CPU NumPy to GPU (\texttt{build\_eq\_gpu}) cut \texttt{Qwen2.5-7B} verification by $3.8\times$ (from 846.7\,ms to \textbf{221.6\,ms}) and cut total proving by $2.0\times$ (from 2.03\,s to \textbf{995.7\,ms}). On CPU, \texttt{tokenscope-verify} validates the complete 28-layer \texttt{TS01} transcript, all 281 Sumchecks, and all four canonical LogUp tables in \textbf{7.31\,ms}.
+
+\begin{table}[t]
+\centering
+\caption{Measured \texttt{TS01} performance on NVIDIA L4 and desktop CPU (\texttt{vectors/result.json}, 32 generated tokens).}
+\label{tab:perf}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Configuration & Prove & Proof & GPU Verify & Rust CPU \\
+\midrule
+\texttt{Qwen2.5-7B} (28L, 197 W)   & \textbf{995.7\,ms} & 722.5\,KB & \textbf{221.6\,ms} & --- \\
+\texttt{Qwen2.5-1.5B} (28L, 197 W) & 1121.9\,ms & 676.0\,KB & 283.3\,ms & \textbf{7.31\,ms} \\
+\texttt{SmolLM2-135M} (WebGPU, 1L) & 214.0\,ms  & $\sim$4\,KB & 19.8\,ms (JS) & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Model Quality and SmoothQuant Falsification}
+Table~\ref{tab:quality} reports WikiText-style perplexity and exactness checks. On \texttt{Qwen2.5-7B}, exact-\texttt{INT8} achieved 41.78 PPL versus 43.07 for \texttt{BF16}. On \texttt{Qwen2.5-1.5B}, exact-\texttt{INT8} scored 28.41 versus 24.94 \texttt{BF16} (cosine similarity 0.9833 on logits). Testing naive weight-only SmoothQuant~\cite{xiao2023smoothquant} ($\alpha=0.35$) \emph{without} absorbing the inverse channel scales $1/s$ into preceding \texttt{RMSNorm} weights degraded \texttt{1.5B} PPL to 30.91, empirically confirming that SmoothQuant requires paired \texttt{RMSNorm} absorption.
+
+\begin{table}[t]
+\centering
+\caption{Quantization quality, kernel parity, and determinism checks on NVIDIA L4.}
+\label{tab:quality}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Metric & \texttt{Qwen2.5-1.5B} & \texttt{Qwen2.5-7B} \\
+\midrule
+\texttt{BF16} reference PPL & 24.94 & 43.07 \\
+Exact-\texttt{INT8} (\texttt{TS01}) PPL & 28.41 & 41.78 \\
+Weight-only SmoothQuant ($\alpha\!=\!0.35$) PPL & 30.91 & --- \\
+KV-cache vs.\ 1-pass prefill max diff & \textbf{0 bits} & \textbf{0 bits} \\
+Fused \texttt{\_\_dp4a} vs.\ Tensor Core diff & \textbf{0 bits} & \textbf{0 bits} \\
+vLLM continuous batching ($B\!=\!1\dots 16$) diff & \textbf{0 bits} & --- \\
+Deterministic $T\!=\!0.7$ sampling diff & \textbf{0 bits} & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Adversarial Red-Team Evaluation (7/7 Caught)}
+Table~\ref{tab:redteam} details all seven tested attacks. Every server-side weight cheat spoofed the honest SHA-256 model digest header so verification had to catch the attack cryptographically. Every attack failed cleanly with zero false positives on honest runs.
+
+\begin{table}[t]
+\centering
+\caption{Adversarial suite on \texttt{Qwen2.5-1.5B} and \texttt{7B} (all digest headers spoofed; 7/7 caught).}
+\label{tab:redteam}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Attack & Target & \texttt{TS01} Failing Check \\
+\midrule
+1. Silent \texttt{INT4} & L5 \texttt{gate\_proj} & \texttt{L5:gate\_proj:public\_weight\_mismatch} \\
+2. Model swap & L0 \texttt{q\_proj} & \texttt{L0:q\_proj:public\_weight\_mismatch} \\
+3. 1-step LoRA & L10 \texttt{up\_proj} & \texttt{L10:up\_proj:public\_weight\_mismatch} \\
+4. 1-bit tamper & L17 \texttt{down\_proj[0,0]} & \texttt{L17:down\_proj:public\_weight\_mismatch} \\
+5. Output forgery & Final token only & \texttt{range\_u16\_logup\_violation} \\
+6. Broken wire & Forged L13 \texttt{res\_in} & \texttt{L13:inter\_layer\_chain\_broken} \\
+7. Forged limb & Forged L7 \texttt{o\_proj} & \texttt{L7:o\_proj:scale\_bind\_identity\_mismatch} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Comparison with Prior Verifiable Inference Systems}
+Table~\ref{tab:compare} positions TokenScope alongside representative systems across privacy model, hardware assumptions, and cost.
+
+\begin{table*}[t]
+\centering
+\caption{Comparison of verifiable LLM inference approaches.}
+\label{tab:compare}
+\footnotesize
+\begin{tabular}{@{}llllll@{}}
+\toprule
+System & Weight Privacy & Verification Basis & 7B-Class Prover Cost & Trust Model & Catches 1-Bit / LoRA? \\
+\midrule
+\textsc{zkLLM}~\cite{sun2024zkllm} & Private (ZK) & tlookup + Sumcheck + PCS & $\sim$minutes (A100) & Cryptographic & Yes \\
+\textsc{DeepProve}~\cite{gailly2026deepprove} & Private (ZK) & LogUp-GKR + PCS & Tens of seconds & Cryptographic & Yes \\
+\textsc{TOPLOC}~\cite{ong2025toploc} & Public (\texttt{BF16}) & LSH polynomial digest & Milliseconds & Heuristic (\texttt{BF16} tol.) & Partial (noise floor) \\
+H100 TEE (CC) & Public / Private & Silicon enclave attestation & $\sim$5--10\% enclave tax & Vendor hardware & Attested binary only \\
+\textbf{TokenScope (\texttt{TS01})} & \textbf{Public (Exact-\texttt{INT8})} & \textbf{$\mathbb{F}_{2^{61}-1}$ Sumcheck + LogUp} & \textbf{0.996\,s (0.19--0.31\% @ 1\%)} & \textbf{Cryptographic (0 HW)} & \textbf{Yes (7/7 exact)} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\section{Related Work}
+
+\paragraph{Interactive Proofs and Lookup Arguments.} TokenScope builds directly on the Sumcheck protocol~\cite{lund1992algebraic}, the GKR layered-circuit delegation framework~\cite{goldwasser2015delegating}, Justin Thaler's systematization of Sumcheck-based arguments~\cite{thaler2022proofs}, and Hab\"ock's logarithmic-derivative lookup argument (LogUp)~\cite{habock2022multivariate} and its GKR refinement~\cite{papini2023improving}.
+
+\paragraph{Verifiable Machine Learning.} \textsc{zkLLM}~\cite{sun2024zkllm} introduced specialized lookup arguments (\texttt{tlookup}) for LLMs up to 13B parameters with private weights. \textsc{DeepProve}~\cite{gailly2026deepprove} dramatically accelerated end-to-end zkML for transformers via Sumcheck and LogUp-GKR while retaining polynomial commitments for private weights. \textsc{TOPLOC}~\cite{ong2025toploc} targets public-weight serving via locality-sensitive hashing over \texttt{BF16} activations, trading exact algebraic soundness for compatibility with unmodified floating-point kernels. TokenScope occupies the exact-arithmetic public-weight point in this design space: zero polynomial commitments and zero floating-point tolerance gaps.
+
+\paragraph{Quantization and Serving.} SmoothQuant~\cite{xiao2023smoothquant} migrates activation outliers into weights for \texttt{W8A8} inference, and \texttt{vLLM}~\cite{kwon2023vllm} provides the PagedAttention serving architecture and plugin extension points used by our out-of-tree integration.
+
+\section{Limitations and Future Work}
+\label{sec:limitations}
+
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Backward GKR Activation Wiring (\texttt{TS02}).} While \texttt{TS01} chains residual evaluations across all 28 layers and removes all trusted scalar flags, closing every custom malicious-prover witness gap requires reducing each linear Sumcheck's activation opening $f_u$ backward through \texttt{quantize\_act}, \texttt{RMSNorm}, \texttt{RoPE}, \texttt{SiLU}, and \texttt{Attention}, plus LogUp-GKR input/output wiring~\cite{papini2023improving}.
+  \item \textbf{C++ / CUDA Graph Decode Kernel.} Our fused \texttt{\_\_dp4a} kernel is 0-bit exact against Tensor Cores, yet calling it inside an eager Python/CuPy loop is launch-bound at $M=1$ (5.3\,tok/s on L4). Registering it as a C++ \texttt{torch.ops.tokenscope} operator compatible with \texttt{vLLM} CUDA Graphs will remove Python dispatch latency.
+  \item \textbf{Paired \texttt{RMSNorm}-Absorbed SmoothQuant.} Absorbing inverse channel scales into \texttt{input\_layernorm} and \texttt{post\_attention\_layernorm} weights offline will reduce \texttt{1.5B} \texttt{INT8} perplexity drift while preserving exact integer arithmetic.
+  \item \textbf{Rust Weight-Opening Verification.} Extending \texttt{crates/tokenscope-core} with memory-mapped \texttt{safetensors} weight folding will allow CPU-only auditors to verify all 197 public weight openings $W_{\mathrm{pub}}(r_{\mathrm{col}}, r_k)$ without a GPU.
+\end{enumerate}
+
+\section{Conclusion}
+
+When model weights are public, cryptographic Proof-of-Inference does not require minutes of zkML proving or floating-point heuristics. By pairing associative exact-\texttt{INT8} execution with post-hoc single-pass prefill replay and a hardened $\mathbb{F}_{2^{61}-1}$ Sumcheck + LogUp argument, TokenScope proves a full 28-layer \texttt{Qwen2.5-7B} turn in 995.7\,ms, verifies it on GPU in 221.6\,ms (and verifies the 1.5B transcript and canonical LogUps in pure Rust on CPU in 7.31\,ms), catches 7/7 adversarial attacks, and runs at $<0.31\%$ fleet compute under 1\% spot auditing.
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}

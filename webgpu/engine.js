@@ -58,17 +58,40 @@ export class WebGPUPoIEngine {
     });
 
     onProgress("Loading SmolLM2-135M manifest & BPE tokenizer...");
+    const modelBase = (new URLSearchParams(location.search).get("modelBase") || "./model").replace(/\/$/, "");
     const [manifestRes, tokRes] = await Promise.all([
-      fetch((new URLSearchParams(location.search).get("modelBase") || "./model").replace(/\/$/, "") + "/manifest.json"),
-      fetch((new URLSearchParams(location.search).get("modelBase") || "./model").replace(/\/$/, "") + "/tokenizer.json"),
+      fetch(modelBase + "/manifest.json"),
+      fetch(modelBase + "/tokenizer.json"),
     ]);
+    if (!manifestRes.ok) throw new Error(`Failed to fetch manifest.json (${manifestRes.status})`);
+    if (!tokRes.ok) throw new Error(`Failed to fetch tokenizer.json (${tokRes.status})`);
     this.manifest = await manifestRes.json();
     const tokJson = await tokRes.json();
     this.tokenizer = new BPETokenizer(tokJson);
 
-    onProgress("Streaming 135 MB INT8 quantized weights...");
-    const binRes = await fetch((new URLSearchParams(location.search).get("modelBase") || "./model").replace(/\/$/, "") + "/model_q8.bin");
-    const binBuf = await binRes.arrayBuffer();
+    let binBuf;
+    if (Array.isArray(this.manifest.weight_parts) && this.manifest.weight_parts.length > 0) {
+      const parts = this.manifest.weight_parts;
+      const totalBytes = this.manifest.weight_total_bytes || parts.reduce((s, p) => s + p.bytes, 0);
+      const merged = new Uint8Array(totalBytes);
+      let loadedBytes = 0;
+      onProgress(`Streaming ${(totalBytes / 1048576).toFixed(1)} MB INT8 weights (${parts.length} chunks)...`);
+      await Promise.all(parts.map(async (part) => {
+        const res = await fetch(`${modelBase}/${part.file}`);
+        if (!res.ok) throw new Error(`Failed to fetch ${part.file} (${res.status})`);
+        const arr = new Uint8Array(await res.arrayBuffer());
+        merged.set(arr, part.offset);
+        loadedBytes += arr.byteLength;
+        const pct = Math.min(100, Math.round((loadedBytes / totalBytes) * 100));
+        onProgress(`Streaming INT8 weights... ${(loadedBytes / 1048576).toFixed(1)} / ${(totalBytes / 1048576).toFixed(1)} MB (${pct}%)`);
+      }));
+      binBuf = merged.buffer;
+    } else {
+      onProgress("Streaming 130 MB INT8 quantized weights...");
+      const binRes = await fetch(modelBase + "/model_q8.bin");
+      if (!binRes.ok) throw new Error(`Failed to fetch model_q8.bin (${binRes.status})`);
+      binBuf = await binRes.arrayBuffer();
+    }
 
     onProgress("Uploading INT8 weight banks to GPU VRAM...");
     this._uploadWeights(binBuf);

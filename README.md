@@ -105,8 +105,17 @@ python3 tokenscope/cli.py --model Qwen/Qwen2.5-1.5B-Instruct --proof vectors/hon
 - `tokenscope/vllm_plugin.py` & `tokenscope/server.py` — Out-of-tree `vllm.general_plugins` plugin, FastAPI `/v1/audit/prove`, OpenAI-compatible server.
 - `crates/tokenscope-core/` — Pure-Rust zero-dependency `TS01` verifier library, CLI (`tokenscope-verify`), and golden conformance tests.
 - `docs/SPEC.md` & `docs/VLLM_INTEGRATION_SPEC.md` — Frozen `TS01` specification and vLLM deployment spec.
+- `paper/` — Formal academic paper in HTML + KaTeX (`paper/index.html`), compiled PDF (`paper/tokenscope.pdf`), LaTeX source (`paper/tokenscope.tex`), and verified BibTeX (`paper/references.bib`).
+- `site/` & `scripts/deploy_pages.sh` — GitHub Pages landing page and static bundle builder (chunks `SmolLM2-135M` into 4×`<=34 MiB` same-origin parts onto orphan branch `gh-pages`).
 - `vectors/` — Frozen `golden_v1.json` LUT digests, L4 benchmark results (`result.json`), and real L4 `.proof` test vectors.
 - `webgpu/` & `auditor-ui/` — Browser WebGPU `SmolLM2-135M` prover/verifier and 28-layer interactive auditor dashboard.
+
+### 5. Build & Deploy GitHub Pages (Demo + Auditor + Formal Paper)
+```bash
+bash scripts/deploy_pages.sh        # builds _site/ and updates local orphan branch gh-pages
+git push -u origin main
+git push -f origin gh-pages         # enable Pages from branch: gh-pages / (root)
+```
 
 ---
 
