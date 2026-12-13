@@ -6,8 +6,8 @@ Exposes:
                                Returns completion + request_id + X-TokenScope-Model-Digest header.
   POST /v1/audit/prove       — Unannounced post-hoc OpenRouter audit endpoint!
                                Accepts {"request_id": "..."}, replays [prompt + generated] in ONE single
-                               parallel causal-prefill pass, generates the complete 28-layer POI1 binary
-                               proof (~100 KB), and returns it with exact timing metadata.
+                               parallel causal-prefill pass, generates the complete 28-layer TS01 binary
+                               proof (~676-722 KB), and returns it with exact timing metadata.
   GET  /health               — Readiness & public model digest.
 """
 import base64

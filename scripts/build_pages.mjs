@@ -31,8 +31,11 @@ fs.rmSync(OUT, { recursive: true, force: true });
 ensureDir(OUT);
 fs.writeFileSync(path.join(OUT, ".nojekyll"), "");
 
-// 1. Landing page
-copyFile(path.join(ROOT, "site/index.html"), path.join(OUT, "index.html"));
+// 1. Landing page + OG card + 46s L4 demo video
+for (const fn of ["index.html", "og-card.png", "demo-l4.mp4"]) {
+  const src = path.join(ROOT, "site", fn);
+  if (fs.existsSync(src)) copyFile(src, path.join(OUT, fn));
+}
 
 // 2. Formal Paper (HTML + LaTeX + BibTeX + optional PDF if present)
 for (const fn of ["index.html", "tokenscope.tex", "references.bib", "tokenscope.pdf"]) {

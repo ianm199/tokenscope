@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TokenScope — Live Proof-of-Inference in WebGPU (SmolLM2-135M Exact INT8)</title>
+<meta name="description" content="Run real 30-layer SmolLM2-135M exact-INT8 inference and a 62-bit Sumcheck + GPU LogUp prover directly in your browser via WebGPU.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ianm199.github.io/tokenscope/demo/">
+<meta property="og:title" content="TokenScope — Live WebGPU Proof-of-Inference Demo">
+<meta property="og:description" content="Toggle a 0.6% covert LoRA cheat on your own GPU and watch Exact-INT8 catch 60/60 layers while BF16 stays blind.">
+<meta property="og:image" content="https://ianm199.github.io/tokenscope/og-card.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://ianm199.github.io/tokenscope/og-card.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
 :root {
@@ -125,6 +133,14 @@ td.b { color: var(--bad); font-weight: 600; }
 <main>
 
 <header style="display:flex;flex-direction:column;gap:8px;">
+  <nav style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--line);font:500 12.5px var(--mono);">
+    <a href="../" style="color:var(--fg);text-decoration:none;font-weight:600;">&larr; TokenScope Home</a>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;">
+      <a href="../paper/" style="color:var(--accent);text-decoration:none;">Formal Paper</a>
+      <a href="../auditor/" style="color:var(--accent);text-decoration:none;">28-Layer Auditor</a>
+      <a href="https://github.com/ianm199/tokenscope" style="color:var(--muted);text-decoration:none;">GitHub</a>
+    </div>
+  </nav>
   <p class="meta">TokenScope · Live Browser WebGPU Demo · SmolLM2-135M-Instruct (Exact INT8) · 62-Bit 2×M31 WGSL Shaders</p>
   <h1>TokenScope: Cryptographic Weight X-Ray in Your Browser</h1>
   <div class="status-bar">

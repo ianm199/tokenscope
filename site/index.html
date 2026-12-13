@@ -4,6 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TokenScope — Sub-Second Cryptographic Proof-of-Inference for Public-Weight LLMs</title>
+<meta name="description" content="Sub-second cryptographic Proof-of-Inference (TS01) for public-weight LLMs: 995.7 ms 7B proving, 221.6 ms GPU verify, 7.31 ms pure-Rust CPU verify, 7/7 cheats caught, and live WebGPU demo.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ianm199.github.io/tokenscope/">
+<meta property="og:title" content="TokenScope — Sub-Second Proof-of-Inference for Public-Weight LLMs">
+<meta property="og:description" content="Exact-INT8 serving, 995.7 ms Qwen2.5-7B proving, 7.31 ms pure-Rust verifier, 7/7 cheats caught, formal paper, and live WebGPU demo.">
+<meta property="og:image" content="https://ianm199.github.io/tokenscope/og-card.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="TokenScope — Sub-Second Proof-of-Inference for Public-Weight LLMs">
+<meta name="twitter:description" content="Exact-INT8 serving, 995.7 ms Qwen2.5-7B proving, 7.31 ms pure-Rust verifier, 7/7 cheats caught, formal paper, and live WebGPU demo.">
+<meta name="twitter:image" content="https://ianm199.github.io/tokenscope/og-card.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
 :root {
@@ -133,7 +143,7 @@ footer a { color: var(--accent); text-decoration: none; }
   <section class="grid2">
     <div class="card">
       <h3>Pure-Rust Zero-Dependency Verifier CLI</h3>
-      <p>Verify real L4-generated <code>TS01</code> proofs on any CPU in ~7 ms with zero Cargo dependencies, zero Python, and zero GPU.</p>
+      <p>Verify real L4-generated <code>TS01</code> transcripts, all 281 Sumchecks, and all 4 canonical LogUp tables on any CPU in ~7 ms (the GPU verifier additionally checks all 197 public weight openings).</p>
       <pre>cd crates/tokenscope-core
 cargo test --release
 cargo run --release -- ../../vectors/honest_1.5b.proof
@@ -146,6 +156,16 @@ cargo run --release -- ../../vectors/cheat_last_token_1.5b.proof</pre>
 vllm serve Qwen/Qwen2.5-7B-Instruct \
   --quantization tokenscope_int8</pre>
     </div>
+  </section>
+
+  <section class="card" style="padding:20px;">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+      <h3 style="margin:0;">46-Second End-to-End Live NVIDIA L4 Demo Video (No WebGPU Required)</h3>
+      <span style="font:12px var(--mono);color:var(--muted);">Qwen2.5-1.5B-Instruct &middot; Honest + INT4 + 1-Bit + Output Forgery</span>
+    </div>
+    <video controls playsinline preload="metadata" style="width:100%;border-radius:8px;border:1px solid var(--line);background:#000;">
+      <source src="./demo-l4.mp4" type="video/mp4">
+    </video>
   </section>
 
   <section>

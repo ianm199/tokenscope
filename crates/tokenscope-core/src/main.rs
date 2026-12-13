@@ -15,7 +15,7 @@ fn main() {
     });
     let r = verify_ts01_proof_bytes(&bytes);
     println!(
-        "{{\"accepted\":{},\"failed_check\":{},\"model_id\":\"{}\",\"model_digest\":\"{}\",\"n_layers\":{},\"sumchecks_verified\":{},\"logups_verified\":{},\"proof_kb\":{:.2},\"rust_verify_ms\":{:.2}}}",
+        "{{\"accepted\":{},\"verification_scope\":\"transcript_sumchecks_and_logups\",\"weight_openings_verified\":false,\"failed_check\":{},\"model_id\":\"{}\",\"model_digest\":\"{}\",\"n_layers\":{},\"sumchecks_verified\":{},\"logups_verified\":{},\"proof_kb\":{:.2},\"rust_verify_ms\":{:.2}}}",
         r.accepted,
         match &r.failed_check { Some(s) => format!("\"{}\"", s), None => "null".into() },
         r.model_id,

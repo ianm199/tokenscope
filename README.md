@@ -1,8 +1,16 @@
 # TokenScope
 
+**[Live Site](https://ianm199.github.io/tokenscope/) · [Live Browser WebGPU Demo](https://ianm199.github.io/tokenscope/demo/) · [Formal Paper (HTML)](https://ianm199.github.io/tokenscope/paper/) · [Paper PDF](https://ianm199.github.io/tokenscope/paper/tokenscope.pdf) · [28-Layer Auditor UI](https://ianm199.github.io/tokenscope/auditor/) · [TS01 Spec](docs/SPEC.md)**
+
 Cryptographic Proof-of-Inference (`TS01`) for public-weight LLMs — a deterministic exact-`INT8` serving engine, 28-layer `F_{2^61-1}` CUDA prover, GPU zero-trust verifier, zero-dependency pure-Rust verifier CLI, out-of-tree vLLM plugin, and live WebGPU browser demo.
 
 TokenScope proves that the tokens returned by an untrusted inference API came from running the exact public model weights across all `28` layers (`197` weight matrices, nonlinearities, `16`-bit limb range proofs, and `151,936`-vocab `argmax`) in **under 1 second** on `Qwen2.5-7B-Instruct` (**`995.7 ms`** total post-hoc proving, **`221.6 ms`** GPU zero-trust verification, **`7.3 ms`** pure-Rust CPU transcript + LogUp verification).
+
+### Exact Security Scope (`TS01`)
+
+- **What `TS01` proves cryptographically:** Eliminates all trusted scalar flags (`bad_rem_count`, `neg_cnt`), enforces an unbroken `28`-layer residual chain (`embed -> L0 -> ... -> L27`), opens all `197` public weight matrices on GPU against the verifier's own copy of the weights, and proves all `197` Scale-Bind remainders and `151,936`-vocab `argmax` gaps via `16`-bit limb LogUp (`range_u16`). Full backward GKR reduction of each linear Sumcheck's activation opening `fu` through `RMSNorm`/`RoPE`/`SiLU`/`Attention` is tracked for `TS02` ([`ROADMAP.md`](ROADMAP.md)).
+- **GPU verifier vs. Rust CPU CLI:** `tokenscope/verifier.py` verifies the full `TS01` transcript, `embed_eval`, all `197` public weight openings, and all `4` global LogUps (`221.6 ms` on `7B`). `crates/tokenscope-core` (`tokenscope-verify`) verifies the wire format, SHA-256 Fiat-Shamir transcript, all `281` Sumchecks, residual chain, Scale-Bind identities, `argmax` limbs, and all `4` canonical LogUp tables on CPU in `7.3 ms` (`weight_openings_verified: false`).
+- **Software vs. hardware boundary:** Proof-of-inference certifies that the returned tokens came from exact public weights on your prompt. Bounding whether a chip owner simultaneously runs separate training jobs on spare GPUs or idle cycles requires hardware metering.
 
 ---
 

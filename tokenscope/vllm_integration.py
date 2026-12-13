@@ -3,11 +3,11 @@ Drop-In vLLM Integration Seam & OpenRouter Post-Hoc Audit Protocol (Bucket 1 / B
 
 Demonstrates the exact 3 seams needed to add 1%-cost cryptographic Proof-of-Inference to vLLM
 without touching the hot decode loop or CUDAGraphs:
-  1. ExactInt8PoILinearMethod — associative int8 x int8 -> int32 linear layer matching POI1 spec
+  1. ExactInt8PoILinearMethod — associative int8 x int8 -> int32 linear layer matching TS01 spec
   2. PoIRequestRingBuffer     — bounded ring buffer holding completed (request_id, prompt_ids, gen_ids)
                                 for 60 s so OpenRouter can issue unannounced post-hoc audit challenges
   3. PoIAuditSidecar          — out-of-band prover worker running 1 single parallel causal-prefill
-                                replay + POI1 prover on challenged requests (0% tax on unaudited traffic!)
+                                replay + TS01 prover on challenged requests (0% tax on unaudited traffic!)
 """
 import base64
 import collections
@@ -95,7 +95,7 @@ class PoIAuditSidecar:
         return {
             "request_id": request_id,
             "model_digest": self.model.model_digest,
-            "proof_format": "POI1",
+            "proof_format": "TS01",
             "proof_b64": base64.b64encode(proof_bytes).decode("ascii"),
             "stats": stats,
         }
