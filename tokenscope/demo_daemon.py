@@ -28,7 +28,7 @@ from tokenscope.quant_engine import ExactInt8QwenModel
 from tokenscope.cuda_m61 import CudaM61Engine
 from tokenscope.prover import prove_completion
 from tokenscope.proof_format import deserialize_proof
-from tokenscope.transcript import FiatShamirTranscript, P, INV2, build_eq_table_np
+from tokenscope.transcript import FiatShamirTranscript, P, INV2
 from tokenscope.verifier import _verify_sumcheck_transcript
 
 
@@ -50,8 +50,8 @@ def gpu_telemetry():
 
 def verify_proof_detailed(model, proof_bytes: bytes, expected_prompt_tokens, expected_gen_tokens, engine: CudaM61Engine):
     """
-    Zero-trust verification identical to poi/verifier.py, returning exact per-layer status
-    for live UI visualization (embed, L0..L27, lm_head, 3 global LogUps, 151,936-vocab argmax).
+    Zero-trust TS01 verification returning exact per-layer status for live UI visualization
+    (embed, L0..L27 unbroken residual chain, lm_head, 151,936-vocab argmax limbs, 4 global LogUps).
     """
     t0 = time.perf_counter()
     proof = deserialize_proof(proof_bytes)
@@ -67,7 +67,6 @@ def verify_proof_detailed(model, proof_bytes: bytes, expected_prompt_tokens, exp
         "lm_head_ok": None,
         "logups_ok": None,
         "argmax_ok": None,
-        "argmax_neg_cnt": 0,
         "proof_kb": round(len(proof_bytes) / 1024.0, 2),
         "proof_sha256": hashlib.sha256(proof_bytes).hexdigest(),
         "proof_hex_preview": proof_bytes[:32].hex(),
@@ -85,19 +84,19 @@ def verify_proof_detailed(model, proof_bytes: bytes, expected_prompt_tokens, exp
     s_bits = max(1, (S - 1).bit_length())
     d_bits = max(1, (model.D - 1).bit_length())
 
-    tr = FiatShamirTranscript(b"POI-M61-V1")
+    tr = FiatShamirTranscript(b"TOKENSCOPE-TS01-M61")
     tr.absorb_bytes(b"model_digest", model.model_digest.encode("ascii"))
     tr.absorb_i32(b"seq_tokens", seq_tokens)
     tr.absorb_i32(b"gen_tokens", gen_tokens)
     tr.absorb_i32(b"claimed_max_logits", claimed_max_logits)
 
-    # Embed
-    r_es = tr.squeeze_vec(b"emb:s", s_bits)
-    r_ed = tr.squeeze_vec(b"emb:d", d_bits)
-    eq_es = cp.asarray(build_eq_table_np(r_es)[:S])
-    eq_ed = cp.asarray(build_eq_table_np(r_ed)[:model.D])
+    # Shared residual stream point chaining embed -> L0 -> ... -> L27
+    r_ws = tr.squeeze_vec(b"res:s", s_bits)
+    r_wd = tr.squeeze_vec(b"res:d", d_bits)
+    eq_ws = engine.build_eq_gpu(r_ws, S, slot=0)
+    eq_wd = engine.build_eq_gpu(r_wd, model.D, slot=1)
     seq_t = torch.tensor(seq_tokens, device=model.device, dtype=torch.long)
-    ver_embed = engine.eval_mle_i32(model.embed_q14[seq_t], eq_es, eq_ed)
+    ver_embed = engine.eval_mle_i32(model.embed_q14[seq_t], eq_ws, eq_wd)
     if ver_embed != proof["embed_eval"]:
         out["failed_check"] = "embed_lookup_mismatch"
         out["failed_stage"] = "embed"
@@ -105,15 +104,24 @@ def verify_proof_detailed(model, proof_bytes: bytes, expected_prompt_tokens, exp
     out["embed_ok"] = True
     tr.absorb_u64(b"emb:eval", proof["embed_eval"])
 
-    # 28 layers
+    alpha_rng = tr.squeeze_m61(b"rng:alpha")
+    beta_rng = tr.squeeze_m61(b"rng:beta")
+
+    prev_res_out = proof["embed_eval"]
     for l_idx in range(model.n_layers):
         tl0 = time.perf_counter()
         ld = model.layers[l_idx]
         lp = proof["layers"][l_idx]
         ltag = f"L{l_idx}".encode()
 
-        _ = tr.squeeze_vec(ltag + b":ws", s_bits)
-        _ = tr.squeeze_vec(ltag + b":wd", d_bits)
+        if lp["res_in_eval"] != prev_res_out:
+            fc = f"L{l_idx}:inter_layer_chain_broken"
+            layer_trace.append({"layer": l_idx, "status": "fail", "detail": fc})
+            out["failed_check"] = fc
+            out["failed_layer"] = l_idx
+            out["failed_stage"] = "layer"
+            out["verify_total_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
+            return out
         if (lp["res_in_eval"] + lp["o_eval"] + lp["down_eval"]) % P != lp["res_out_eval"]:
             layer_trace.append({"layer": l_idx, "status": "fail", "detail": "residual_wiring_mismatch"})
             out["failed_check"] = f"L{l_idx}:residual_wiring_mismatch"
@@ -121,6 +129,7 @@ def verify_proof_detailed(model, proof_bytes: bytes, expected_prompt_tokens, exp
             out["failed_stage"] = "layer"
             out["verify_total_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
             return out
+        prev_res_out = lp["res_out_eval"]
         tr.absorb_u64(ltag + b":wire", (lp["res_in_eval"], lp["o_eval"], lp["down_eval"], lp["res_out_eval"]))
 
         for pname in ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"):
@@ -138,8 +147,8 @@ def verify_proof_detailed(model, proof_bytes: bytes, expected_prompt_tokens, exp
                 out["verify_total_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
                 return out
 
-            eq_c = cp.asarray(build_eq_table_np(r_col)[:N])
-            eq_k = cp.asarray(build_eq_table_np(r_k)[:K])
+            eq_c = engine.build_eq_gpu(r_col, N, slot=0)
+            eq_k = engine.build_eq_gpu(r_k, K, slot=1)
             ver_fv = engine.eval_mle_i8(W_pub, eq_c, eq_k)
             if ver_fv != lp["linears"][pname]["fv"]:
                 fc = f"L{l_idx}:{pname}:public_weight_mismatch"
@@ -150,12 +159,10 @@ def verify_proof_detailed(model, proof_bytes: bytes, expected_prompt_tokens, exp
                 out["verify_total_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
                 return out
 
-            _ = tr.squeeze_vec(ptag + b":sb_r", s_bits)
-            _ = tr.squeeze_vec(ptag + b":sb_c", n_bits)
             sb = lp["scale_binds"][pname]
-            tr.absorb_u64(ptag + b":sb", (sb["lhs"], sb["rhs"], sb["bad_rem_count"]))
-            if sb["bad_rem_count"] != 0 or sb["lhs"] != sb["rhs"]:
-                fc = f"L{l_idx}:{pname}:scale_bind_violation"
+            tr.absorb_u64(ptag + b":sb", (sb["num_eval"], sb["q_eval"], sb["rhi_eval"], sb["rlo_eval"]))
+            if sb["num_eval"] != ((sb["q_eval"] << 22) + (sb["rhi_eval"] << 16) + sb["rlo_eval"]) % P:
+                fc = f"L{l_idx}:{pname}:scale_bind_identity_mismatch"
                 layer_trace.append({"layer": l_idx, "status": "fail", "detail": fc})
                 out["failed_check"] = fc
                 out["failed_layer"] = l_idx
@@ -189,21 +196,47 @@ def verify_proof_detailed(model, proof_bytes: bytes, expected_prompt_tokens, exp
         out["failed_check"] = msg
         out["failed_stage"] = "lm_head"
         return out
-    eq_clm = cp.asarray(build_eq_table_np(r_col_lm)[:V])
-    eq_klm = cp.asarray(build_eq_table_np(r_k_lm)[:D])
+    eq_clm = engine.build_eq_gpu(r_col_lm, V, slot=0)
+    eq_klm = engine.build_eq_gpu(r_k_lm, D, slot=1)
     ver_fv_lm = engine.eval_mle_i8(model.lm_head_w, eq_clm, eq_klm)
     if ver_fv_lm != proof["lm_head_sc"]["fv"]:
         out["lm_head_ok"] = False
         out["failed_check"] = "lm_head:public_weight_mismatch"
         out["failed_stage"] = "lm_head"
         return out
-    _ = tr.squeeze_vec(b"lm_head:sb_r", s_bits)
-    _ = tr.squeeze_vec(b"lm_head:sb_c", v_bits)
     sb_lm = proof["lm_head_sb"]
-    tr.absorb_u64(b"lm_head:sb", (sb_lm["lhs"], sb_lm["rhs"], sb_lm["bad_rem_count"]))
+    tr.absorb_u64(b"lm_head:sb", (sb_lm["num_eval"], sb_lm["q_eval"], sb_lm["rhi_eval"], sb_lm["rlo_eval"]))
+    if sb_lm["num_eval"] != ((sb_lm["q_eval"] << 22) + (sb_lm["rhi_eval"] << 16) + sb_lm["rlo_eval"]) % P:
+        out["lm_head_ok"] = False
+        out["failed_check"] = "lm_head:scale_bind_identity_mismatch"
+        out["failed_stage"] = "lm_head"
+        return out
     out["lm_head_ok"] = True
 
-    # 3 global LogUps
+    # 151,936-vocab argmax limb decomposition
+    sg_bits = max(1, (Sg - 1).bit_length())
+    r_ag = tr.squeeze_vec(b"am:g", sg_bits)
+    r_av = tr.squeeze_vec(b"am:v", v_bits)
+    eq_ag_np = engine.build_eq_gpu(r_ag, Sg, slot=0).get()
+    eq_av_np = engine.build_eq_gpu(r_av, V, slot=1).get()
+    sum_eq_v = sum(int(x) for x in eq_av_np) % P
+    dot_max = 0
+    for i in range(Sg):
+        ml = int(claimed_max_logits[i])
+        ml_f = ml % P if ml >= 0 else (P - (-ml % P)) % P
+        dot_max = (dot_max + int(eq_ag_np[i]) * ml_f) % P
+    ver_max_eval = (sum_eq_v * dot_max) % P
+    am = proof["argmax_proof"]
+    tr.absorb_u64(b"am:res", (am["logits_eval"], am["max_eval"], am["hi_eval"], am["lo_eval"]))
+    if ver_max_eval != am["max_eval"] or (am["max_eval"] - am["logits_eval"]) % P != ((am["hi_eval"] << 16) + am["lo_eval"]) % P:
+        out["argmax_ok"] = False
+        out["failed_check"] = "argmax_limb_identity_mismatch"
+        out["failed_stage"] = "argmax"
+        out["verify_total_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
+        return out
+    out["argmax_ok"] = True
+
+    # 4 global LogUps (inv_rms, silu, exp, range_u16)
     lut_map = {"inv_rms": model.luts["inv_rms_q14"], "silu": model.luts["silu_q9"], "exp": model.luts["exp_q14"]}
     for k in ("inv_rms", "silu", "exp"):
         lu = proof["global_logups"][k]
@@ -219,32 +252,19 @@ def verify_proof_detailed(model, proof_bytes: bytes, expected_prompt_tokens, exp
             out["failed_check"] = f"logup_{k}_mismatch"
             out["failed_stage"] = "logups"
             return out
-    out["logups_ok"] = True
 
-    # 151,936-vocab argmax check
-    sg_bits = max(1, (Sg - 1).bit_length())
-    r_ag = tr.squeeze_vec(b"am:g", sg_bits)
-    r_av = tr.squeeze_vec(b"am:v", v_bits)
-    eq_ag_np = build_eq_table_np(r_ag)[:Sg]
-    eq_av_np = build_eq_table_np(r_av)[:V]
-    sum_eq_v = sum(int(x) for x in eq_av_np) % P
-    dot_max = 0
-    for i in range(Sg):
-        ml = int(claimed_max_logits[i])
-        ml_f = ml % P if ml >= 0 else (P - (-ml % P)) % P
-        dot_max = (dot_max + int(eq_ag_np[i]) * ml_f) % P
-    ver_max_eval = (sum_eq_v * dot_max) % P
-    am = proof["argmax_proof"]
-    tr.absorb_u64(b"am:res", (am["logits_eval"], am["max_eval"], am["gap_eval"], am["neg_cnt"]))
-    out["argmax_neg_cnt"] = am["neg_cnt"]
-    if am["neg_cnt"] != 0 or ver_max_eval != am["max_eval"] or (am["max_eval"] - am["logits_eval"]) % P != am["gap_eval"]:
+    lu_rng = proof["global_logups"]["range_u16"]
+    ver_rng_rhs = engine.eval_logup_rhs_from_sparse(lu_rng["nz_idx"], lu_rng["nz_cnt"], model.luts["id_u16"], alpha_rng, beta_rng)
+    tr.absorb_u64(b"lu:range_u16", (lu_rng["lhs"], lu_rng["rhs"]))
+    if ver_rng_rhs != lu_rng["lhs"] or lu_rng["lhs"] != lu_rng["rhs"]:
+        out["logups_ok"] = False
         out["argmax_ok"] = False
-        out["failed_check"] = f"argmax_violation (neg_cnt={am['neg_cnt']} of 151,936 vocab)"
+        out["failed_check"] = "range_u16_logup_violation (scale_overflow_or_argmax_forgery)"
         out["failed_stage"] = "argmax"
         out["verify_total_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
         return out
+    out["logups_ok"] = True
 
-    out["argmax_ok"] = True
     out["accepted"] = True
     out["verify_total_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
     return out

@@ -131,6 +131,10 @@ td.b { color: var(--bad); font-weight: 600; }
     <span id="gpu-status">Initializing WebGPU &amp; loading 135 MB INT8 weights...</span>
     <span class="badge blue" id="gpu-badge">LOADING</span>
   </div>
+  <div id="nowebgpu-banner" class="card warn" style="display:none;gap:6px;">
+    <div class="k">WebGPU Unavailable in This Browser</div>
+    <p style="margin:0;font-size:13.5px;line-height:1.5;">This live browser prover executes <code>SmolLM2-135M</code> and <code>2&times;M31</code> Sumcheck + LogUp shaders directly on your GPU via WebGPU. Open this page in Chrome 113+, Edge 113+, Arc, or Brave with hardware acceleration enabled, or run the standalone Rust CPU verifier (<code>tokenscope-verify</code>) on recorded <code>TS01</code> proofs.</p>
+  </div>
   <div class="mm-grid">
     <div class="mm-card">
       <div class="k">What This Proves</div>
@@ -312,6 +316,13 @@ tamperToggle.addEventListener("change", () => {
 });
 
 async function boot() {
+  if (!navigator.gpu) {
+    document.getElementById("nowebgpu-banner").style.display = "flex";
+    gpuStatus.textContent = "WebGPU is not exposed by this browser.";
+    gpuBadge.textContent = "NO WEBGPU";
+    gpuBadge.className = "badge warn";
+    return;
+  }
   try {
     await engine.init((msg) => { gpuStatus.textContent = msg; });
     gpuBadge.textContent = "WEBGPU READY";

@@ -67,7 +67,9 @@ def main():
     finally:
         srv.shutdown()
 
-    assert not v5["accepted"] and "argmax_violation" in v5["failed_check"], f"Expected argmax_violation, got: {v5}"
+    assert not v5["accepted"] and (
+        "argmax" in v5["failed_check"] or "range_u16" in v5["failed_check"]
+    ), f"Expected argmax/range_u16 violation, got: {v5}"
     print(f"[B1 Hard Cheat 5 (Last-Token Forgery)] CAUGHT -> {v5['failed_check']}", flush=True)
 
     out = {

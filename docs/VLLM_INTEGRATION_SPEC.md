@@ -27,9 +27,9 @@ Client / OpenRouter
           └─► TokenScope Audit Sidecar (separate CUDA stream or dedicated audit GPU)
                 ├─► Reads (prompt_ids, gen_ids) from RingBuffer
                 ├─► Runs 1 parallel causal-prefill pass (0-bit identical to KV-cache decode!)
-                └─► Runs 28-layer F_{2^61-1} prover -> ~300 KB binary proof
+                └─► Runs 28-layer F_{2^61-1} TS01 prover -> ~676–722 KB binary proof
           ◄── 200 OK + proof_b64
-        Router runs zero-trust `tokenscope verify` against its own public weights -> ACCEPT / SLASH
+        Router runs zero-trust `tokenscope-verify` / GPU verifier against public weights -> ACCEPT / SLASH
 ```
 
 ## Four Concrete Integration Seams
@@ -37,17 +37,17 @@ Client / OpenRouter
 1. **Out-of-Tree Quantization Plugin (`tokenscope_int8`):**
    - Registers via `vllm.model_executor.layers.quantization.register_quantization_config("tokenscope_int8")`.
    - Implements `LinearMethodBase.process_weights_after_loading` (deterministic per-channel `INT8` + `Q22` integer multiplier) and `LinearMethodBase.apply` (associative `int8 × int8 → int32` MMA + `Q22` shift epilogue).
-   - Reference implementation: `tokenscope/vllm_integration.py::ExactInt8PoILinearMethod` (verified `bit_exact=True` on NVIDIA L4).
+   - Reference implementation: `tokenscope/vllm_plugin.py::TokenScopeLinearMethod` + `register()` via `[project.entry-points."vllm.general_plugins"]` (verified `0`-bit identical across continuous batching `B=1..16` on NVIDIA L4).
 2. **Deterministic Non-Linear & Attention Ops:**
    - Registers fixed-point `Q14` `RMSNorm`, `RoPE`, `SiLU`, and batched exact-`INT8` `QK^T` / `PV` kernels under `torch.ops.tokenscope.*`.
    - Guarantees `0`-bit difference between continuous-batched KV-cache decode (`B=1..64`) and single-pass causal prefill replay (`B=1, S=L`).
-3. **Completed-Request Ring Buffer (`PoIRequestRingBuffer`):**
+3. **Completed-Request Ring Buffer (`TokenScopeRequestRingBuffer`):**
    - Hooks `AsyncLLMEngine` completion events to retain `(request_id, prompt_token_ids, output_token_ids)` for `60 s` (`<5 MB` RAM for 4,096 concurrent turns).
    - Emits `X-TokenScope-Version: TS01`, `X-TokenScope-Digest: <sha256>`, and `X-TokenScope-Request-Id: <id>` on every `/v1/chat/completions` response.
 4. **Out-of-Band Audit Endpoint (`POST /v1/audit/prove`):**
-   - Mounted as a FastAPI route on vLLM's OpenAI API server via `PoIAuditSidecar`.
+   - Mounted as a FastAPI route on vLLM's OpenAI API server via `mount_fastapi_audit_route(app, TokenScopeAuditSidecar(...))`.
    - Executes on a separate CUDA stream (or a dedicated audit GPU sharing read-only quantized weights) so 99% of serving traffic sees zero jitter.
-   - Measured end-to-end on `Qwen2.5-7B-Instruct` (L4): `249 ms` prefill replay + `1,748 ms` prover = `0.31%` fleet compute at 1% spot-auditing (`300.0 KB` proof, `847 ms` zero-trust verify; drops to `~60 ms` verify once `eq_table` runs on GPU).
+   - Measured end-to-end on `Qwen2.5-7B-Instruct` (NVIDIA L4, `TS01` hardened): `240.7 ms` prefill replay + `751.2 ms` prover = **`995.7 ms`** total (`722.5 KB` raw zero-zlib proof, **`221.6 ms`** GPU zero-trust verify with `build_eq_gpu`, **`7.3 ms`** pure-Rust CPU transcript + LogUp verify on `1.5B`).
 
 ## OpenRouter Slashing & SLA Policy
 - **Challenge window:** Router challenges `1%` of completed responses randomly within `60 s` of completion.

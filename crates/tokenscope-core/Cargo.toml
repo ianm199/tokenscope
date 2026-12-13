@@ -1,0 +1,18 @@
+[package]
+name = "tokenscope-core"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-dependency Rust TS01 Proof-of-Inference parser, SHA-256 Fiat-Shamir transcript, and standalone verifier (native CLI & WASM-ready)"
+license = "MIT"
+
+[lib]
+name = "tokenscope_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "tokenscope-verify"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true

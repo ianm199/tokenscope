@@ -2,5 +2,10 @@ webgpu/model
 __pycache__/
 *.pyc
 *.proof
+!vectors/*.proof
 *.tar.gz
 .DS_Store
+crates/tokenscope-core/target/
+*.egg-info/
+dist/
+build/

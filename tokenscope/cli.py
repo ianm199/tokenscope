@@ -19,7 +19,7 @@ from tokenscope.verifier import verify_proof
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Zero-Trust Standalone POI1 Proof Verifier")
+    ap = argparse.ArgumentParser(description="Zero-Trust Standalone TokenScope (TS01) Proof Verifier")
     ap.add_argument("--model", required=True, help="Public HuggingFace model ID")
     ap.add_argument("--proof", required=True, help="Path to serialized .proof binary")
     ap.add_argument("--expected-prompt-json", default=None, help="Optional JSON list of expected prompt token IDs")

@@ -17,3 +17,6 @@ dependencies = [
 
 [project.scripts]
 tokenscope-verify = "tokenscope.cli:main"
+
+[project.entry-points."vllm.general_plugins"]
+tokenscope = "tokenscope.vllm_plugin:register"

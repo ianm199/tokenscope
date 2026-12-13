@@ -1,27 +1,80 @@
 """
-Deterministic Exact-INT8 Transformer Engine (Bucket 1 / B1-1).
+TokenScope Deterministic Exact-INT8 Transformer Engine (TS01 Spec).
 
-Every linear projection executes exact int8 x int8 -> int32 integer matrix multiplication
-(associative & commutative -> 0-bit difference across batch sizes and between KV-cache decode
-and single-pass causal prefill). Residual states stay in exact Q14 int32 fixed-point
-(1 unit = 2^-14), and all nonlinearities (RMSNorm inv_rms, SiLU, Softmax exp) execute via
-public deterministic 65,536-entry integer lookup tables directly provable with LogUp.
+Key properties:
+  1. Associative exact int8 x int8 -> int32 matrix multiplication:
+     - Prefill / large batch (M > 8): NVIDIA INT8 Tensor Cores (torch._int_mm)
+     - Decode / small batch (M <= 8): Fused warp-parallel __dp4a exact-INT8 GEMV + Q22 shift + bias
+       in ONE CUDA kernel (10x+ faster decode, 0-bit identical to torch._int_mm!)
+  2. Exact Q14 residual stream + Q22 weight scales + deterministic 65,536-entry integer LUTs
+     (RMSNorm rsqrt, SiLU, Softmax exp) + exact Q14 integer RoPE.
+  3. Deterministic T=0 (greedy) AND T>0 (SHA-256 counter PRNG + exact integer CDF) sampling!
 """
 import hashlib
 import math
+import struct
 import cupy as cp
 import numpy as np
 import torch
 
 Q_BITS = 14
-Q_SCALE = 1 << Q_BITS  # 16384 (6.1e-5 resolution)
-SHIFT_W = 22           # Q22 weight multiplier shift (4x finer than Q20, 175x int64 headroom)
+Q_SCALE = 1 << Q_BITS  # 16384
+SHIFT_W = 22           # Q22 weight scale shift
 LUT_SIZE = 65536
 
 EXACT_OPS_CUDA = r'''
-// Batched exact int8 x int8 -> int32 matmul across all H heads in ONE kernel launch:
-//   A: [H, M, K] int8,  B: [H, N, K] int8  ->  C: [H, M, N] int32
-// Exact int32 accumulation -> bit-for-bit identical for any M (M=1 decode vs M=512 prefill)!
+// Fused warp-parallel exact int8 x int8 -> int32 GEMV + Q22 fixed-point shift + bias using __dp4a!
+// Computes exact int32 dot products bit-for-bit identical to torch._int_mm, with zero padding
+// and zero intermediate HBM allocation for small-batch decode (M <= 8).
+// K must be a multiple of 4 (true for all Qwen/Llama/Mistral/SmolLM projections).
+extern "C" __global__
+void fused_dp4a_exact_linear_q14(const signed char* __restrict__ X_i8,    // [M, K]
+                                 const int* __restrict__ step_x,          // [M]
+                                 const signed char* __restrict__ W_i8,    // [N, K]
+                                 const int* __restrict__ mult_w,          // [N]
+                                 const int* __restrict__ bias_q14,        // [N] or dummy
+                                 int has_bias,
+                                 int* __restrict__ Y_q14,                 // [M, N]
+                                 int M, int N, int K) {
+    int warp_in_blk = threadIdx.x >> 5;
+    int lane = threadIdx.x & 31;
+    int warps_per_blk = blockDim.x >> 5;
+    int row = blockIdx.x * warps_per_blk + warp_in_blk;
+    if (row >= N) return;
+
+    int k4 = K >> 2;
+    const int* w4 = reinterpret_cast<const int*>(W_i8 + (size_t)row * K);
+
+    int acc[8];
+    #pragma unroll
+    for (int m = 0; m < 8; m++) acc[m] = 0;
+
+    for (int i = lane; i < k4; i += 32) {
+        int wv = __ldg(&w4[i]);
+        for (int m = 0; m < M; m++) {
+            const int* x4 = reinterpret_cast<const int*>(X_i8 + (size_t)m * K);
+            int xv = __ldg(&x4[i]);
+            acc[m] = __dp4a(xv, wv, acc[m]);
+        }
+    }
+
+    int mw = mult_w[row];
+    int b_val = has_bias ? bias_q14[row] : 0;
+    for (int m = 0; m < M; m++) {
+        int sum = acc[m];
+        #pragma unroll
+        for (int off = 16; off > 0; off >>= 1) {
+            sum += __shfl_down_sync(0xFFFFFFFFu, sum, off);
+        }
+        if (lane == 0) {
+            long long prod = (long long)sum * (long long)step_x[m] * (long long)mw;
+            int q14 = (int)((prod + (1LL << 21)) >> 22) + b_val;
+            Y_q14[(size_t)m * N + row] = q14;
+        }
+    }
+}
+
+// Batched exact int8 x int8 -> int32 matmul across all H heads in ONE kernel launch.
 extern "C" __global__
 void batched_exact_int8_bmm(const signed char* __restrict__ A,
                             const signed char* __restrict__ B,
@@ -40,9 +93,7 @@ void batched_exact_int8_bmm(const signed char* __restrict__ A,
     C[((size_t)h * M + m) * N + n] = acc;
 }
 
-// GPU-native exact even-exponent extraction for RMSNorm (zero CPU-GPU sync stalls!)
-// Input: mean_sq_q24 [S] int64 (>= 1)
-// Output: idx_u16 [S] int32 in [1, 65535], shift_out [S] int32 (= 12 - e_even/2)
+// GPU-native exact even-exponent extraction for RMSNorm (zero CPU-GPU sync stalls).
 extern "C" __global__
 void rms_extract_exp_mant(const long long* __restrict__ ms_q24,
                           int* __restrict__ out_idx,
@@ -63,36 +114,35 @@ void rms_extract_exp_mant(const long long* __restrict__ ms_q24,
 '''
 
 _EXACT_MOD = None
+_K_DP4A = None
 _K_BMM = None
 _K_RMS = None
 
 
 def _get_exact_kernels():
-    global _EXACT_MOD, _K_BMM, _K_RMS
+    global _EXACT_MOD, _K_DP4A, _K_BMM, _K_RMS
     if _EXACT_MOD is None:
         _EXACT_MOD = cp.RawModule(code=EXACT_OPS_CUDA)
+        _K_DP4A = _EXACT_MOD.get_function("fused_dp4a_exact_linear_q14")
         _K_BMM = _EXACT_MOD.get_function("batched_exact_int8_bmm")
         _K_RMS = _EXACT_MOD.get_function("rms_extract_exp_mant")
-    return _K_BMM, _K_RMS
+    return _K_DP4A, _K_BMM, _K_RMS
 
 
 def batched_exact_int8_mm(A_i8: torch.Tensor, B_i8: torch.Tensor) -> torch.Tensor:
-    """Exact int8 x int8 -> int32 batched matmul [H, M, K] @ [H, N, K].T -> [H, M, N] in 1 CUDA launch."""
     H, M, K = A_i8.shape
     H2, N, K2 = B_i8.shape
     assert H == H2 and K == K2
-    k_bmm, _ = _get_exact_kernels()
-    A_c = A_i8.contiguous()
-    B_c = B_i8.contiguous()
+    _, k_bmm, _ = _get_exact_kernels()
     C = torch.empty((H, M, N), device=A_i8.device, dtype=torch.int32)
     bx, by = 16, 16
     grid = ((N + bx - 1) // bx, (M + by - 1) // by, H)
-    k_bmm(grid, (bx, by, 1), (cp.asarray(A_c), cp.asarray(B_c), cp.asarray(C), np.int32(H), np.int32(M), np.int32(N), np.int32(K)))
+    k_bmm(grid, (bx, by, 1), (cp.asarray(A_i8.contiguous()), cp.asarray(B_i8.contiguous()), cp.asarray(C), np.int32(H), np.int32(M), np.int32(N), np.int32(K)))
     return C
 
 
 def build_public_luts(device="cuda"):
-    """Build deterministic public 65,536-entry integer LUTs (shared by Prover and Verifier)."""
+    """Build deterministic public 65,536-entry integer LUTs (canonical TS01 spec)."""
     u = np.arange(LUT_SIZE, dtype=np.float64)
     m_norm = np.maximum(u, 1.0) / 16384.0
     inv_rms_q14 = np.clip(np.round((1.0 / np.sqrt(m_norm)) * Q_SCALE), 1, (1 << 20) - 1).astype(np.int32)
@@ -104,19 +154,19 @@ def build_public_luts(device="cuda"):
     d_exp = u / 4096.0
     exp_q14 = np.clip(np.round(np.exp(-d_exp) * Q_SCALE), 0, Q_SCALE).astype(np.int32)
 
+    # Identity range table [0..65535] for 16-bit limb LogUp range proofs (scale-bind + argmax)
+    id_u16 = np.arange(LUT_SIZE, dtype=np.int32)
+
     return {
         "inv_rms_q14": torch.tensor(inv_rms_q14, device=device, dtype=torch.int32),
         "silu_q9": torch.tensor(silu_q9, device=device, dtype=torch.int32),
         "exp_q14": torch.tensor(exp_q14, device=device, dtype=torch.int32),
+        "id_u16": torch.tensor(id_u16, device=device, dtype=torch.int32),
     }
 
 
 def exact_int8_mm(A_i8: torch.Tensor, W_i8: torch.Tensor) -> torch.Tensor:
-    """
-    Exact associative int8 x int8 -> int32 matmul: A_i8 [M, K] @ W_i8 [N, K].T -> Y_i32 [M, N].
-    Uses NVIDIA INT8 Tensor Cores (torch._int_mm) with zero-padding to satisfy M >= 32 and
-    multiples of 16. Integer accumulation is exact -> bit-identical across any M.
-    """
+    """Exact associative int8 x int8 -> int32 matmul via NVIDIA INT8 Tensor Cores (torch._int_mm)."""
     M, K = A_i8.shape
     N, K2 = W_i8.shape
     assert K == K2 and A_i8.dtype == torch.int8 and W_i8.dtype == torch.int8
@@ -141,11 +191,6 @@ def exact_int8_mm(A_i8: torch.Tensor, W_i8: torch.Tensor) -> torch.Tensor:
 
 
 def quantize_weight_per_channel(w_tensor: torch.Tensor, chunk_rows: int = 32768):
-    """
-    Public deterministic per-channel INT8 weight quantization (chunked to keep peak VRAM tiny on 7B lm_head):
-      W_f32[n, k] ~= W_i8[n, k] * (mult_w_q22[n] / 2^22)
-    Returns (W_i8 [N, K], mult_w_q22 [N] int32).
-    """
     N, K = w_tensor.shape
     dev = w_tensor.device
     w_i8 = torch.empty((N, K), device=dev, dtype=torch.int8)
@@ -163,7 +208,6 @@ def quantize_weight_per_channel(w_tensor: torch.Tensor, chunk_rows: int = 32768)
 
 
 def quantize_act_per_token_q14(x_q14: torch.Tensor):
-    """Deterministic per-token integer quantization of Q14 int32 activations [S, K] -> (x_i8, step_x)."""
     amax = x_q14.abs().amax(dim=1, keepdim=True)
     step = torch.clamp((amax + 126) // 127, min=1)
     half = step // 2
@@ -173,8 +217,29 @@ def quantize_act_per_token_q14(x_q14: torch.Tensor):
 
 
 def exact_linear_q14(x_q14: torch.Tensor, W_i8: torch.Tensor, mult_w_q22: torch.Tensor, bias_q14: torch.Tensor = None, trace=None, name=None):
-    """Exact deterministic linear layer: y_q14 = ((y_i32 * step_x * mult_w_q22 + 2^21) >> 22) + bias_q14."""
+    """
+    Exact deterministic linear layer:
+      - Fast path (trace is None and M <= 8 and K % 4 == 0): fused __dp4a GEMV + Q22 shift + bias in 1 kernel!
+      - Prefill / trace path: NVIDIA INT8 Tensor Cores (torch._int_mm) — 0-bit identical to fast path!
+    """
     x_i8, step_x = quantize_act_per_token_q14(x_q14)
+    M, K = x_i8.shape
+    N = W_i8.shape[0]
+
+    if trace is None and M <= 8 and (K & 3) == 0:
+        k_dp4a, _, _ = _get_exact_kernels()
+        y_q14 = torch.empty((M, N), device=x_q14.device, dtype=torch.int32)
+        warps_per_blk = 8
+        grid = ((N + warps_per_blk - 1) // warps_per_blk,)
+        has_b = 1 if bias_q14 is not None else 0
+        b_ref = bias_q14 if has_b else mult_w_q22
+        k_dp4a(
+            grid, (warps_per_blk * 32,),
+            (cp.asarray(x_i8), cp.asarray(step_x), cp.asarray(W_i8), cp.asarray(mult_w_q22),
+             cp.asarray(b_ref), np.int32(has_b), cp.asarray(y_q14), np.int32(M), np.int32(N), np.int32(K)),
+        )
+        return y_q14
+
     y_i32 = exact_int8_mm(x_i8, W_i8)
     prod = y_i32.to(torch.int64) * step_x.to(torch.int64).unsqueeze(1) * mult_w_q22.to(torch.int64).unsqueeze(0)
     y_q14 = ((prod + (1 << (SHIFT_W - 1))) >> SHIFT_W).to(torch.int32)
@@ -186,12 +251,11 @@ def exact_linear_q14(x_q14: torch.Tensor, W_i8: torch.Tensor, mult_w_q22: torch.
 
 
 def exact_rmsnorm_q14(x_q14: torch.Tensor, gamma_q14: torch.Tensor, lut_inv_rms: torch.Tensor, trace=None, name=None):
-    """GPU-native deterministic fixed-point RMSNorm with exact even-exponent extraction + 65,536-entry rsqrt LUT."""
     S, D = x_q14.shape
     x_q12 = (x_q14 >> 2).to(torch.int64)
     mean_sq_q24 = torch.clamp((x_q12 * x_q12).sum(dim=1) // D, min=1).contiguous()
 
-    _, k_rms = _get_exact_kernels()
+    _, _, k_rms = _get_exact_kernels()
     idx_i32 = torch.empty((S,), device=x_q14.device, dtype=torch.int32)
     sh_i32 = torch.empty((S,), device=x_q14.device, dtype=torch.int32)
     grid = ((S + 127) // 128,)
@@ -206,6 +270,30 @@ def exact_rmsnorm_q14(x_q14: torch.Tensor, gamma_q14: torch.Tensor, lut_inv_rms:
     if trace is not None and name is not None:
         trace[name] = {"idx_u16": idx_i32, "out_q14": out_q14}
     return out_q14
+
+
+def sample_deterministic_i32(logits_row_q14: torch.Tensor, lut_exp_q14: torch.Tensor, client_seed: bytes, step_idx: int, temp_q10: int = 0) -> int:
+    """
+    Deterministic TS01 token sampling (works for both T=0 greedy and T>0 random sampling!):
+      - temp_q10 == 0: exact argmax
+      - temp_q10 > 0: scaled integer softmax via public exp_q14 LUT + SHA-256(client_seed || step_idx)
+        counter PRNG + exact integer CDF inverse transform! 0-bit identical across all hardware!
+    """
+    if temp_q10 <= 0:
+        return int(torch.argmax(logits_row_q14).item())
+    # diff_q12 = ((max_logit - logit) * 256) // temp_q10   (since logit is Q14, temp is Q10 -> (Q14/Q10)*2^8 = Q12!)
+    max_l = logits_row_q14.amax()
+    diff_q12 = torch.clamp(((max_l - logits_row_q14).to(torch.int64) * 256) // int(temp_q10), 0, LUT_SIZE - 1)
+    weights = lut_exp_q14[diff_q12].to(torch.int64)
+    total = int(weights.sum().item())
+    if total <= 0:
+        return int(torch.argmax(logits_row_q14).item())
+    h = hashlib.sha256(b"TS01-SAMPLE:" + client_seed + struct.pack("<I", step_idx)).digest()
+    u64 = struct.unpack("<Q", h[:8])[0]
+    target = int(u64 % total)
+    cdf = torch.cumsum(weights, dim=0)
+    idx = int(torch.searchsorted(cdf, target, right=True).item())
+    return min(idx, int(logits_row_q14.numel()) - 1)
 
 
 def build_rope_tables_q14(max_pos: int, head_dim: int, theta: float, device="cuda"):
@@ -233,11 +321,13 @@ def apply_exact_rope_q14(x_q14: torch.Tensor, cos_q14: torch.Tensor, sin_q14: to
 
 class ExactInt8QwenModel:
     """
-    Deterministic exact-INT8 Qwen2.5 Transformer with public weights, KV-cache decode,
-    and single-pass causal prefill (guaranteed bit-identical logits!).
+    Deterministic exact-INT8 Qwen2.5 Transformer with public weights, optional weight-only
+    SmoothQuant channel balancing (smooth_alpha), fast __dp4a KV-cache decode, and bit-exact
+    single-pass causal prefill replay.
     """
-    def __init__(self, hf_model, max_seq_len=1024, device="cuda"):
+    def __init__(self, hf_model, max_seq_len=1024, smooth_alpha: float = 0.0, device="cuda"):
         self.device = device
+        self.smooth_alpha = float(smooth_alpha)
         cfg = hf_model.config
         self.model_id = getattr(cfg, "_name_or_path", "unknown")
         self.n_layers = cfg.num_hidden_layers
@@ -253,7 +343,6 @@ class ExactInt8QwenModel:
         self.luts = build_public_luts(device=device)
         self.cos_q14, self.sin_q14 = build_rope_tables_q14(max_seq_len, self.hd, self.rope_theta, device=device)
 
-        # Quantize embedding table in chunks and immediately free BF16 embed_tokens
         emb_w = hf_model.model.embed_tokens.weight.detach()
         self.embed_q14 = torch.round(emb_w.float() * Q_SCALE).to(torch.int32).to(device).contiguous()
         del emb_w
@@ -262,26 +351,53 @@ class ExactInt8QwenModel:
 
         self.layers = []
         hasher = hashlib.sha256()
-        hasher.update(f"POI1:{self.n_layers}:{self.D}:{self.D_ffn}:{self.H}:{self.H_kv}:{self.vocab_size}:{SHIFT_W}".encode())
-        for k in ("inv_rms_q14", "silu_q9", "exp_q14"):
+        hasher.update(f"TS01:{self.n_layers}:{self.D}:{self.D_ffn}:{self.H}:{self.H_kv}:{self.vocab_size}:{SHIFT_W}:{self.smooth_alpha:.2f}".encode())
+        for k in ("inv_rms_q14", "silu_q9", "exp_q14", "id_u16"):
             hasher.update(self.luts[k].cpu().numpy().tobytes())
         hasher.update(self.embed_q14.cpu().numpy().tobytes())
 
         for l_idx in range(self.n_layers):
             blk = hf_model.model.layers[l_idx]
             ld = {}
-            ld["in_ln_gamma"] = torch.round(blk.input_layernorm.weight.detach().float() * Q_SCALE).to(torch.int32).to(device).contiguous()
-            ld["post_ln_gamma"] = torch.round(blk.post_attention_layernorm.weight.detach().float() * Q_SCALE).to(torch.int32).to(device).contiguous()
-            for pname, mod in [
-                ("q_proj", blk.self_attn.q_proj),
-                ("k_proj", blk.self_attn.k_proj),
-                ("v_proj", blk.self_attn.v_proj),
-                ("o_proj", blk.self_attn.o_proj),
-                ("gate_proj", blk.mlp.gate_proj),
-                ("up_proj", blk.mlp.up_proj),
-                ("down_proj", blk.mlp.down_proj),
+
+            # Optional deterministic weight-only SmoothQuant folding into input_layernorm & QKV (zero calibration set!)
+            in_g = blk.input_layernorm.weight.detach().float()
+            post_g = blk.post_attention_layernorm.weight.detach().float()
+            if self.smooth_alpha > 0.0:
+                w_qkv_max = torch.maximum(
+                    torch.maximum(blk.self_attn.q_proj.weight.detach().float().abs().amax(dim=0),
+                                  blk.self_attn.k_proj.weight.detach().float().abs().amax(dim=0)),
+                    blk.self_attn.v_proj.weight.detach().float().abs().amax(dim=0),
+                ).clamp(min=1e-4)
+                s_attn = (w_qkv_max / w_qkv_max.mean()).pow(-self.smooth_alpha).clamp(0.25, 4.0)
+                in_g = in_g * s_attn
+                w_gu_max = torch.maximum(
+                    blk.mlp.gate_proj.weight.detach().float().abs().amax(dim=0),
+                    blk.mlp.up_proj.weight.detach().float().abs().amax(dim=0),
+                ).clamp(min=1e-4)
+                s_mlp = (w_gu_max / w_gu_max.mean()).pow(-self.smooth_alpha).clamp(0.25, 4.0)
+                post_g = post_g * s_mlp
+            else:
+                s_attn = None
+                s_mlp = None
+
+            ld["in_ln_gamma"] = torch.round(in_g * Q_SCALE).to(torch.int32).to(device).contiguous()
+            ld["post_ln_gamma"] = torch.round(post_g * Q_SCALE).to(torch.int32).to(device).contiguous()
+
+            for pname, mod, col_inv_scale in [
+                ("q_proj", blk.self_attn.q_proj, s_attn),
+                ("k_proj", blk.self_attn.k_proj, s_attn),
+                ("v_proj", blk.self_attn.v_proj, s_attn),
+                ("o_proj", blk.self_attn.o_proj, None),
+                ("gate_proj", blk.mlp.gate_proj, s_mlp),
+                ("up_proj", blk.mlp.up_proj, s_mlp),
+                ("down_proj", blk.mlp.down_proj, None),
             ]:
-                wi8, mw = quantize_weight_per_channel(mod.weight)
+                w_src = mod.weight.detach()
+                if col_inv_scale is not None:
+                    w_src = w_src.float() / col_inv_scale.unsqueeze(0)
+                wi8, mw = quantize_weight_per_channel(w_src)
+                del w_src
                 ld[f"{pname}_w"] = wi8.to(device)
                 ld[f"{pname}_mw"] = mw.to(device)
                 if mod.bias is not None:
@@ -329,11 +445,9 @@ class ExactInt8QwenModel:
         else:
             k_i8_h, k_step_h = k_i8, k_step
 
-        q_ht = q_i8.permute(1, 0, 2).contiguous()   # [H, S_q, hd]
-        k_ht = k_i8_h.permute(1, 0, 2).contiguous() # [H, S_k, hd]
-
-        # ONE batched exact CUDA launch across all H heads!
-        qk_i32 = batched_exact_int8_mm(q_ht, k_ht)  # [H, S_q, S_k]
+        q_ht = q_i8.permute(1, 0, 2).contiguous()
+        k_ht = k_i8_h.permute(1, 0, 2).contiguous()
+        qk_i32 = batched_exact_int8_mm(q_ht, k_ht)
 
         qs = q_step.permute(1, 0).to(torch.int64).unsqueeze(2)
         ks = k_step_h.permute(1, 0).to(torch.int64).unsqueeze(1)
@@ -356,7 +470,7 @@ class ExactInt8QwenModel:
         v_q9 = (v_full_h >> 5).clamp(-16255, 16255)
         v_hi = torch.div(v_q9, 128, rounding_mode="trunc").to(torch.int8)
         v_lo = (v_q9 - v_hi.to(torch.int32) * 128).to(torch.int8)
-        v_hi_ht = v_hi.permute(1, 2, 0).contiguous()  # [H, hd, S_k]
+        v_hi_ht = v_hi.permute(1, 2, 0).contiguous()
         v_lo_ht = v_lo.permute(1, 2, 0).contiguous()
 
         pv_hi = batched_exact_int8_mm(p_i8, v_hi_ht)
@@ -441,18 +555,18 @@ class ExactInt8QwenModel:
         return logits_q14, new_kv, trace
 
     @torch.no_grad()
-    def generate_greedy(self, prompt_ids: torch.Tensor, max_new_tokens: int = 48):
+    def generate_greedy(self, prompt_ids: torch.Tensor, max_new_tokens: int = 48, client_seed: bytes = b"", temp_q10: int = 0):
         logits, kv, _ = self.forward_tokens(prompt_ids, kv_cache=None, record_trace=False)
         gen_tokens = []
         decode_logits = []
-        next_tok = int(torch.argmax(logits[-1]).item())
+        next_tok = sample_deterministic_i32(logits[-1], self.luts["exp_q14"], client_seed, 0, temp_q10)
         gen_tokens.append(next_tok)
         decode_logits.append(logits[-1].clone())
 
-        for _ in range(max_new_tokens - 1):
+        for step_i in range(1, max_new_tokens):
             t_in = torch.tensor([next_tok], device=self.device, dtype=torch.long)
             logits, kv, _ = self.forward_tokens(t_in, kv_cache=kv, record_trace=False)
-            next_tok = int(torch.argmax(logits[-1]).item())
+            next_tok = sample_deterministic_i32(logits[-1], self.luts["exp_q14"], client_seed, step_i, temp_q10)
             gen_tokens.append(next_tok)
             decode_logits.append(logits[-1].clone())
 

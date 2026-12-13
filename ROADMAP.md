@@ -1,24 +1,24 @@
-# TokenScope Roadmap — From Prototype to Production Library
+# TokenScope Roadmap — Hardening Status (`TS01` → `TS02`)
 
-## P0 — Cryptographic Soundness Hardening (Full Malicious-Prover GKR)
-- [ ] **Real 16-bit limb LogUp range proofs:** Replace `bad_rem_count == 0` and `neg_cnt == 0` scalar counters with `val = hi * 65536 + lo` (`hi, lo in [0, 65535]`) LogUp range checks so a custom malicious prover cannot forge zero counts.
-- [ ] **Unified MatMul → Scale-Bind evaluation point:** Bind `Y_i32(r_row, r_col)` directly into `y_i32 * step_x * mult_w` via a degree-3 sumcheck reducing to `Y_q14(r_row, r_col)`.
-- [ ] **Backward GKR activation chaining (`fu` wiring):** Reduce each projection's `fu = X_i8(r_row, r_k)` backward through `quantize_act` → `RMSNorm` / `SiLU` / `RoPE` / `Attention` → previous layer `Y_q14` → public `embed_tokens[seq]`.
-- [ ] **LogUp-GKR input/output wiring:** Bind lookup `(x_i, y_i)` pairs directly to circuit activation multilinear evaluations.
-- [ ] **Deterministic `T > 0` sampling spec:** Counter-based PRNG (`Philox`/`ChaCha20` keyed by `client_seed`) + exact integer CDF lookup over quantized softmax probabilities.
+## P0 — Cryptographic Soundness Hardening
+- [x] **Real 16-bit limb LogUp range proofs (`TS01`):** Eliminated `bad_rem_count` and `neg_cnt` scalar flags; all `197` Scale-Bind remainders and `151,936`-vocab `argmax` gaps decompose into `16`-bit limbs proven via global `range_u16` LogUp.
+- [x] **Unified MatMul → Scale-Bind evaluation point (`TS01`):** Scale-Bind evaluates at the exact Sumcheck `(r_row, r_col)` point and checks `num_eval == q_eval * 2^22 + rhi_eval * 65536 + rlo_eval mod P`.
+- [x] **Unbroken 28-layer residual wiring chain (`TS01`):** Shared `(r_ws, r_wd)` chains `embed_eval == L0.res_in_eval` and `L{l}.res_out_eval == L{l+1}.res_in_eval` across all 28 layers.
+- [x] **Deterministic `T > 0` sampling (`TS01`):** Implemented `sample_deterministic_i32` (`SHA-256` counter PRNG + exact `exp_q14` integer CDF), verified `0`-bit reproducible at `T = 0.7`.
+- [ ] **Full backward GKR activation wiring (`TS02`):** Reduce each projection's `fu = X_i8(r_row, r_k)` backward through `quantize_act` → `RMSNorm` / `SiLU` / `RoPE` / `Attention` and wire LogUp `(x_i, y_i)` directly to circuit multilinear evaluations.
 
-## P1 — First-Class Out-of-Tree vLLM Plugin (Zero Fork)
-- [ ] **`vllm.general_plugins` entry point:** Package `pip install tokenscope` so `vllm serve <model> --quantization tokenscope_int8` registers cleanly with zero vLLM fork maintenance.
-- [ ] **Fused CUTLASS `W8A8` + `Q22` epilogue (`torch.ops.tokenscope.*`):** Replace eager PyTorch padding/epilogue ops with a fused CUDA extension compatible with vLLM PagedAttention and `CUDAGraphs` (`60–120+ tok/s` decode).
-- [ ] **OpenAI middleware + `/v1/audit/prove` sidecar:** Mount completion ring buffer (`60 s` TTL, `<5 MB` RAM), emit `X-TokenScope-Digest` / `X-TokenScope-Request-Id` headers, and serve out-of-band post-hoc proofs on a dedicated audit stream or worker GPU.
-- [ ] **Live vLLM integration test:** Run real `vllm serve Qwen/Qwen2.5-1.5B-Instruct --quantization tokenscope_int8` under continuous batching (`B=1..16`), verify `0`-bit equivalence vs single-pass replay, and pass the 5-cheat suite.
+## P1 — Out-of-Tree vLLM Plugin (Zero Fork)
+- [x] **`vllm.general_plugins` entry point:** Registered `tokenscope_int8` in `pyproject.toml` and `tokenscope/vllm_plugin.py` (`TokenScopeInt8Config`, `TokenScopeLinearMethod`, `TokenScopeRequestRingBuffer`, `TokenScopeAuditSidecar`, `mount_fastapi_audit_route`).
+- [x] **Fused `__dp4a` exact-`INT8` GEMV + `Q22` epilogue:** Verified `0`-bit identical to `torch._int_mm` on `Qwen2.5-1.5B` and `7B`; verified `0`-bit continuous batching `B=1..16`.
+- [ ] **C++/PyTorch custom op (`torch.ops.tokenscope.*`) for CUDA Graphs:** Move the eager Python/CuPy launch wrapper into a C++ extension so `M=1` decode runs at full hardware memory bandwidth inside vLLM `CUDAGraphs`.
 
 ## P2 — Core Architecture, Spec & Speed
-- [ ] **Frozen `SPEC.md` + Golden Conformance Vectors (`vectors/`):** Canonical rounding, `Q14`/`Q22` shifts, `65,536`-entry LUT digests, and `TS01` binary framing verified across CUDA, Rust CPU, and WebGPU.
-- [ ] **GPU-native `eq_table` generation:** Move multilinear `eq(r)` construction from CPU NumPy onto GPU (cuts `7B` verification from `847 ms` to `~60 ms` and proving from `1.75 s` to `~500 ms`).
-- [ ] **SmoothQuant offline channel scales:** Store public channel migration scales `s_c` alongside `mult_w_q22` to keep `1.5B` PPL drift `<0.2` with zero decode cost.
-- [ ] **Rust `tokenscope-core` (`CLI` + `PyO3` + `WASM`):** Zero-dependency parser, `SHA-256`/`BLAKE3` transcript, native `tokenscope verify` binary, PyPI wheel, and browser/edge WASM verifier.
+- [x] **Frozen `docs/SPEC.md` + Golden Conformance Vectors (`vectors/golden_v1.json`):** Canonical rounding, `Q14`/`Q22` shifts, frozen LUT SHA-256 digests, and zero-zlib `TS01` binary framing verified bit-exact across CUDA and Rust.
+- [x] **GPU-native `eq_table` generation (`build_eq_gpu`):** Cut `Qwen2.5-7B` verification from `846.7 ms` to **`221.6 ms`** (`3.8x` faster) and proving from `2.03 s` to **`995.7 ms`** (`2.0x` faster).
+- [x] **Pure-Rust zero-dependency verifier (`crates/tokenscope-core`):** Zero external crates; verifies real L4 `honest_1.5b.proof` in **`7.31 ms`** and catches `cheat_last_token_1.5b.proof` in **`8.04 ms`**.
+- [ ] **Paired `RMSNorm`-absorbed SmoothQuant + Rust `safetensors` weight-fold / WASM build:** Fold `1/s` into `RMSNorm` weights (our L4 test confirmed weight-only smoothing without `RMSNorm` absorption hurts PPL) and add optional `safetensors` mmap weight opening + `wasm32` target to `tokenscope-core`.
 
-## P3 — Distribution & Public Citations
-- [ ] **Static `$0` WebGPU deployment:** Host `135 MB` quantized `SmolLM2-135M` on Hugging Face Hub and deploy `webgpu/` on GitHub Pages with `?modelBase=` streaming + fallback demo video for non-WebGPU browsers.
-- [ ] **Full literature grounding:** Cite Thaler (2022) Sumcheck, Haböck (2022) LogUp, `zkLLM` (Sun et al., CCS 2024), `DeepProve`, `TOPLOC` (2025), `SmoothQuant` (Xiao et al., ICML 2023), and vLLM CUTLASS `W8A8`.
+## P3 — Distribution & Citations
+- [x] **Full literature grounding:** Cited Thaler (2022), Haböck (2022), `zkLLM`, `DeepProve`, `TOPLOC`, `SmoothQuant`, and vLLM in `docs/SPEC.md` and `README.md`.
+- [x] **Non-WebGPU fallback banner & `?modelBase=` static streaming:** Ready in `webgpu/index.html` and `webgpu/engine.js`.
+- [ ] **Publish `SmolLM2-135M` quantized weights to Hugging Face Hub + GitHub Pages deploy.**

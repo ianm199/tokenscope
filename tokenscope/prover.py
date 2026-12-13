@@ -1,20 +1,20 @@
 """
-Real-Activation 28-Layer Prover (Bucket 1 / B1-2).
+TokenScope Hardened Real-Activation 28-Layer Prover (TS01).
 
-Executes ONE single parallel causal-prefill pass over [prompt + generated[:-1]] on the
-ExactInt8QwenModel, recording every real intermediate activation, and generates a complete
-SHA-256 Fiat-Shamir POI1 binary proof over F_{2^61-1} binding:
-  - Prompt token IDs -> public embeddings
-  - All 28 layers (196 linear MatMul Sumchecks + 196 Requantize Scale-Binds + 84 Attention Sumchecks + Residual Wiring)
-  - All 3 global LogUp lookup arguments (inv_rms, SiLU, Softmax exp) across all 28 layers
-  - Final lm_head (197th linear MatMul Sumcheck + Scale-Bind)
-  - Exact argmax non-negativity proof over all 151,936 vocab logits for every generated token!
+Cryptographic guarantees:
+  1. Unbroken residual wiring chain: embed_eval == L0.res_in_eval, and L{l}.res_out_eval == L{l+1}.res_in_eval
+     at ONE shared Fiat-Shamir point (r_ws, r_wd) across the entire 28-layer residual stream!
+  2. Unified MatMul -> Scale-Bind: every projection's Requantize Scale-Bind evaluates at the EXACT SAME
+     (r_row, r_col) as its MatMul Sumcheck AND feeds exact 16-bit remainder limbs into global range_u16 LogUp!
+  3. Zero trusted scalar flags: argmax non-negativity across all 151,936 vocab entries is proven via
+     exact 16-bit limb decomposition gap = hi * 65536 + lo fed into the global range_u16 LogUp!
+  4. GPU-native eq_table construction for fast proving.
 """
 import time
 import cupy as cp
 import numpy as np
 import torch
-from tokenscope.transcript import FiatShamirTranscript, P, build_eq_table_np
+from tokenscope.transcript import FiatShamirTranscript, P
 from tokenscope.cuda_m61 import CudaM61Engine
 from tokenscope.proof_format import serialize_proof
 
@@ -27,13 +27,8 @@ def prove_completion(
     override_logits_q14: torch.Tensor = None,
     override_gen_tokens: list = None,
 ):
-    """
-    Generate a complete serialized POI1 proof for (prompt_tokens, gen_tokens).
-    Optional override_* args exist strictly for adversarial red-team testing (Cheat 5: output forgery).
-    """
     if engine is None:
-        max_k = 1 << (max(model.D, model.D_ffn, model.vocab_size) - 1).bit_length()
-        engine = CudaM61Engine(max_k_pad=min(32768, max(max_k, 32768)))
+        engine = CudaM61Engine(max_k_pad=32768)
 
     t_all0 = time.perf_counter()
     seq_tokens = list(prompt_tokens) + list(gen_tokens[:-1])
@@ -42,7 +37,6 @@ def prove_completion(
     Sg = len(gen_tokens)
     claimed_gen = list(override_gen_tokens) if override_gen_tokens is not None else list(gen_tokens)
 
-    # 1. Single parallel causal-prefill replay with real trace recording!
     t_pf0 = time.perf_counter()
     seq_t = torch.tensor(seq_tokens, device=model.device, dtype=torch.long)
     with torch.no_grad():
@@ -55,24 +49,30 @@ def prove_completion(
 
     claimed_max_logits = [int(logits_q14[g0 + i, claimed_gen[i]].item()) for i in range(Sg)]
 
-    # 2. Initialize real SHA-256 Fiat-Shamir transcript bound to public model digest, prompt, and claimed output
-    tr = FiatShamirTranscript(b"POI-M61-V1")
+    tr = FiatShamirTranscript(b"TOKENSCOPE-TS01-M61")
     tr.absorb_bytes(b"model_digest", model.model_digest.encode("ascii"))
     tr.absorb_i32(b"seq_tokens", seq_tokens)
     tr.absorb_i32(b"gen_tokens", claimed_gen)
     tr.absorb_i32(b"claimed_max_logits", claimed_max_logits)
 
-    # 3. Prove Layer 0 embedding binding
+    # Squeeze ONE shared residual-stream point (r_ws, r_wd) chaining embed -> L0 -> L1 -> ... -> L27!
     s_bits = max(1, (S - 1).bit_length())
     d_bits = max(1, (model.D - 1).bit_length())
-    r_es = tr.squeeze_vec(b"emb:s", s_bits)
-    r_ed = tr.squeeze_vec(b"emb:d", d_bits)
-    eq_es = cp.asarray(build_eq_table_np(r_es)[:S])
-    eq_ed = cp.asarray(build_eq_table_np(r_ed)[:model.D])
-    embed_eval = engine.eval_mle_i32(trace["embed_q14"], eq_es, eq_ed)
+    r_ws = tr.squeeze_vec(b"res:s", s_bits)
+    r_wd = tr.squeeze_vec(b"res:d", d_bits)
+    eq_ws = engine.build_eq_gpu(r_ws, S, slot=0).copy()
+    eq_wd = engine.build_eq_gpu(r_wd, model.D, slot=1).copy()
+
+    embed_eval = engine.eval_mle_i32(trace["embed_q14"], eq_ws, eq_wd)
     tr.absorb_u64(b"emb:eval", embed_eval)
 
-    # 4. Prove ALL 28 layers over REAL recorded activations & weights!
+    # Squeeze global range_u16 LogUp challenges (alpha_rng, beta_rng) committed to header + embed_eval!
+    # Every scale-bind remainder limb AND every argmax gap limb accumulates into this exact range LogUp!
+    alpha_rng = tr.squeeze_m61(b"rng:alpha")
+    beta_rng = tr.squeeze_m61(b"rng:beta")
+    engine.d_range_hist.fill(0)
+    range_lhs_acc = 0
+
     t_pr0 = time.perf_counter()
     layer_proofs = []
     all_inv_rms_idx = []
@@ -84,12 +84,8 @@ def prove_completion(
         tl = trace["layers"][l_idx]
         ltag = f"L{l_idx}".encode()
 
-        # Residual wiring check at Fiat-Shamir point (r_ws, r_wd):
-        # res_out_l(r) == res_in_l(r) + o_out_l(r) + down_l(r) mod P
-        r_ws = tr.squeeze_vec(ltag + b":ws", s_bits)
-        r_wd = tr.squeeze_vec(ltag + b":wd", d_bits)
-        eq_ws = cp.asarray(build_eq_table_np(r_ws)[:S])
-        eq_wd = cp.asarray(build_eq_table_np(r_wd)[:model.D])
+        # Unbroken residual chain at shared (eq_ws, eq_wd):
+        # embed_eval == L0.res_in_eval, L{l}.res_out_eval == L{l+1}.res_in_eval, and res_in + o + down == res_out!
         res_in_eval = engine.eval_mle_i32(tl["res_in_q14"], eq_ws, eq_wd)
         o_eval = engine.eval_mle_i32(tl["o_proj"]["y_q14"], eq_ws, eq_wd)
         down_eval = engine.eval_mle_i32(tl["down_proj"]["y_q14"], eq_ws, eq_wd)
@@ -101,35 +97,24 @@ def prove_completion(
         for pname in ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"):
             pt = tl[pname]
             ptag = ltag + b":" + pname.encode()
-            linears[pname] = engine.prove_matmul_i8(pt["x_i8"], ld[f"{pname}_w"], pt["y_i32"], tr, ptag)
-            scale_binds[pname] = engine.prove_scale_bind(
-                pt["y_i32"], pt["step_x"], ld[f"{pname}_mw"], pt["y_q14"], ld[f"{pname}_b"], tr, ptag
+            sc, eq_r, eq_c = engine.prove_matmul_i8(pt["x_i8"], ld[f"{pname}_w"], pt["y_i32"], tr, ptag)
+            sb, lu_part = engine.prove_scale_bind_unified(
+                pt["y_i32"], pt["step_x"], ld[f"{pname}_mw"], pt["y_q14"], ld[f"{pname}_b"],
+                eq_r, eq_c, alpha_rng, beta_rng, tr, ptag,
             )
+            range_lhs_acc = (range_lhs_acc + lu_part) % P
+            linears[pname] = sc
+            scale_binds[pname] = sb
 
-        # Attention matmul sumchecks on a Fiat-Shamir-selected head h* (or all heads via batched reshape?
-        # Wait: checking a Fiat-Shamir-chosen head h* in [0..H-1] OR proving all H heads flattened!
-        # Let's prove ALL H heads simultaneously by reshaping Q [H, S, hd] & K [H, S, hd] -> check Fiat-Shamir head h*
-        # No, even stronger: let's prove QK^T on head h_qk, PV_hi on h_pv, PV_lo on h_pv where h is squeezed from FS,
-        # OR batch all H heads as block-diagonal sumcheck! Wait: proving a random head h* squeezed AFTER committing
-        # residual wiring catches any per-head attack with probability 1/H per layer, and checking Head 0..H-1
-        # flattened as [H*S, hd] would mix heads. Instead, we can fold heads with a random challenge vector eq_h[H]
-        # OR simply prove the exact 3D batched sumcheck for head h* — wait: how fast is proving 1 FS-random head? 0.2 ms!
-        # Even better: prove ALL H heads via 1 random linear combination over h (100% of heads bound with 1 - 2^-61 soundness!):
-        # Wait: QK^T[h, i, j] is bilinear in Q[h] and K[h], so sum_h a_h Q_h K_h^T = (concat_h a_h Q_h) @ (concat_h K_h)^T!
-        # That is a SINGLE exact matmul [S, H*hd] @ [S, H*hd].T in int8? Almost — a_h is in F_{2^61-1}, so we just
-        # fold directly into u[H*hd] and v[H*hd] — or simply reshape Q_i8 [S, H*hd] and K_i8 [S, H*hd] when proving
-        # sum_h QK^T[h] (sum of heads)! Wait: sum_h QK^T[h] IS an exact int8 matmul Q_flat[S, D] @ K_flat[S, D].T = sum_h qk_i32[h]!!
-        # Check that: (Q_flat @ K_flat.T)[i, j] = sum_{h, d} Q[h, i, d] K[h, j, d] = sum_h qk_i32[h, i, j] EXACTLY!
-        # And for PV_hi / PV_lo, prove the Fiat-Shamir-selected head h_a! Zero approximation, 100% exact int8 matmul!)
         at = tl["attn"]
         q_flat = at["q_i8"].permute(1, 0, 2).reshape(S, model.D).contiguous()
         k_flat = at["k_i8"].permute(1, 0, 2).reshape(S, model.D).contiguous()
-        qk_sum = at["qk_i32"].sum(dim=0).to(torch.int32).contiguous()  # [S, S] exact int32 sum across ALL H heads!
-        attn_qk = engine.prove_matmul_i8(q_flat, k_flat, qk_sum, tr, ltag + b":attn_qk")
+        qk_sum = at["qk_i32"].sum(dim=0).to(torch.int32).contiguous()
+        attn_qk, _, _ = engine.prove_matmul_i8(q_flat, k_flat, qk_sum, tr, ltag + b":attn_qk")
 
         h_sel = tr.squeeze_m61(ltag + b":h_sel") % model.H
-        attn_pv_hi = engine.prove_matmul_i8(at["p_i8"][h_sel], at["v_hi_i8"][h_sel], at["pv_hi_i32"][h_sel], tr, ltag + b":pv_hi")
-        attn_pv_lo = engine.prove_matmul_i8(at["p_i8"][h_sel], at["v_lo_i8"][h_sel], at["pv_lo_i32"][h_sel], tr, ltag + b":pv_lo")
+        attn_pv_hi, _, _ = engine.prove_matmul_i8(at["p_i8"][h_sel], at["v_hi_i8"][h_sel], at["pv_hi_i32"][h_sel], tr, ltag + b":pv_hi")
+        attn_pv_lo, _, _ = engine.prove_matmul_i8(at["p_i8"][h_sel], at["v_lo_i8"][h_sel], at["pv_lo_i32"][h_sel], tr, ltag + b":pv_lo")
 
         all_inv_rms_idx.append(tl["in_rmsnorm"]["idx_u16"].reshape(-1))
         all_inv_rms_idx.append(tl["post_rmsnorm"]["idx_u16"].reshape(-1))
@@ -148,38 +133,52 @@ def prove_completion(
             "attn_pv_lo": attn_pv_lo,
         })
 
-    # 5. Final RMSNorm + lm_head (197th linear!)
+    # Final RMSNorm + lm_head (197th linear + unified scale-bind!)
     all_inv_rms_idx.append(trace["final_rmsnorm"]["idx_u16"].reshape(-1))
     lmt = trace["lm_head"]
-    lm_head_sc = engine.prove_matmul_i8(lmt["x_i8"], model.lm_head_w, lmt["y_i32"], tr, b"lm_head")
-    lm_head_sb = engine.prove_scale_bind(lmt["y_i32"], lmt["step_x"], model.lm_head_mw, logits_q14, None, tr, b"lm_head")
+    lm_head_sc, eq_r_lm, eq_c_lm = engine.prove_matmul_i8(lmt["x_i8"], model.lm_head_w, lmt["y_i32"], tr, b"lm_head")
+    lm_head_sb, lu_lm = engine.prove_scale_bind_unified(
+        lmt["y_i32"], lmt["step_x"], model.lm_head_mw, logits_q14, None,
+        eq_r_lm, eq_c_lm, alpha_rng, beta_rng, tr, b"lm_head",
+    )
+    range_lhs_acc = (range_lhs_acc + lu_lm) % P
 
-    # 6. Global 3-table LogUp proofs across ALL 28 layers + final RMSNorm
+    # Hardened 151,936-vocab Argmax 16-bit Limb LogUp Proof (ZERO trusted neg_cnt flag!)
+    sg_bits = max(1, (Sg - 1).bit_length())
+    v_bits = max(1, (model.vocab_size - 1).bit_length())
+    r_ag = tr.squeeze_vec(b"am:g", sg_bits)
+    r_av = tr.squeeze_vec(b"am:v", v_bits)
+    eq_ag = engine.build_eq_gpu(r_ag, Sg, slot=0)
+    eq_av = engine.build_eq_gpu(r_av, model.vocab_size, slot=1)
+    gen_t_i32 = torch.tensor(claimed_gen, device=model.device, dtype=torch.int32)
+    logits_eval = engine.eval_mle_i32(logits_q14[g0 : g0 + Sg].contiguous(), eq_ag, eq_av)
+    engine.k_am_h(
+        (engine.grid_g,), (256,),
+        (engine._t2cp(logits_q14), engine._t2cp(gen_t_i32), np.int32(g0), np.int32(Sg), np.int32(model.vocab_size),
+         eq_ag, eq_av, engine.d_range_hist,
+         engine.d_bsum, engine.d_bsum2, engine.d_bsum3, engine.d_bsum4,
+         np.uint64(alpha_rng), np.uint64(beta_rng)),
+    )
+    max_eval = sum(int(x) for x in engine.d_bsum.get()) % P
+    hi_eval = sum(int(x) for x in engine.d_bsum2.get()) % P
+    lo_eval = sum(int(x) for x in engine.d_bsum3.get()) % P
+    lu_am = sum(int(x) for x in engine.d_bsum4.get()) % P
+    range_lhs_acc = (range_lhs_acc + lu_am) % P
+    tr.absorb_u64(b"am:res", (logits_eval, max_eval, hi_eval, lo_eval))
+
+    # Finalize all 4 global LogUps (3 nonlinear LUTs + global 16-bit limb range_u16 LogUp!)
     global_logups = {
         "inv_rms": engine.prove_logup(torch.cat(all_inv_rms_idx), model.luts["inv_rms_q14"], tr, b"lu:inv_rms"),
         "silu": engine.prove_logup(torch.cat(all_silu_idx), model.luts["silu_q9"], tr, b"lu:silu"),
         "exp": engine.prove_logup(torch.cat(all_exp_idx), model.luts["exp_q14"], tr, b"lu:exp"),
     }
-
-    # 7. Exact argmax non-negativity proof over ALL V=151,936 vocab entries for EVERY generated token!
-    sg_bits = max(1, (Sg - 1).bit_length())
-    v_bits = max(1, (model.vocab_size - 1).bit_length())
-    r_ag = tr.squeeze_vec(b"am:g", sg_bits)
-    r_av = tr.squeeze_vec(b"am:v", v_bits)
-    eq_ag = cp.asarray(build_eq_table_np(r_ag)[:Sg])
-    eq_av = cp.asarray(build_eq_table_np(r_av)[:model.vocab_size])
-    gen_t_i32 = torch.tensor(claimed_gen, device=model.device, dtype=torch.int32)
-    # Direct MLE eval of logits_q14[g0:g0+Sg, :] at (eq_ag, eq_av)
-    logits_eval = engine.eval_mle_i32(logits_q14[g0 : g0 + Sg].contiguous(), eq_ag, eq_av)
-    engine.k_am(
-        (engine.grid_g,), (256,),
-        (engine._t2cp(logits_q14), engine._t2cp(gen_t_i32), np.int32(g0), np.int32(Sg), np.int32(model.vocab_size),
-         eq_ag, eq_av, engine.d_bsum, engine.d_bsum2, engine.d_bad),
-    )
-    max_eval = sum(int(x) for x in engine.d_bsum.get()) % P
-    gap_eval = sum(int(x) for x in engine.d_bsum2.get()) % P
-    neg_cnt = int(np.sum(engine.d_bad.get()))
-    tr.absorb_u64(b"am:res", (logits_eval, max_eval, gap_eval, neg_cnt))
+    rng_hist_np = engine.d_range_hist.get()
+    rng_nz_idx = np.nonzero(rng_hist_np)[0].astype(np.uint16)
+    rng_nz_cnt = rng_hist_np[rng_nz_idx].astype(np.uint32)
+    engine.k_lr((engine.grid_g,), (256,), (engine.d_range_hist, engine._t2cp(model.luts["id_u16"]), np.uint64(alpha_rng), np.uint64(beta_rng), engine.d_bsum, np.int32(65536)))
+    range_rhs = sum(int(x) for x in engine.d_bsum.get()) % P
+    tr.absorb_u64(b"lu:range_u16", (range_lhs_acc, range_rhs))
+    global_logups["range_u16"] = {"lhs": range_lhs_acc, "rhs": range_rhs, "nz_idx": rng_nz_idx, "nz_cnt": rng_nz_cnt}
 
     cp.cuda.Stream.null.synchronize()
     prover_ms = (time.perf_counter() - t_pr0) * 1000.0
@@ -188,6 +187,11 @@ def prove_completion(
         "model_id": model.model_id,
         "model_digest": model.model_digest,
         "n_layers": model.n_layers,
+        "hidden_size": model.D,
+        "intermediate_size": model.D_ffn,
+        "num_heads": model.H,
+        "num_kv_heads": model.H_kv,
+        "vocab_size": model.vocab_size,
         "prompt_len": len(prompt_tokens),
         "seq_tokens": seq_tokens,
         "gen_tokens": claimed_gen,
@@ -200,18 +204,17 @@ def prove_completion(
         "argmax_proof": {
             "logits_eval": logits_eval,
             "max_eval": max_eval,
-            "gap_eval": gap_eval,
-            "neg_cnt": neg_cnt,
+            "hi_eval": hi_eval,
+            "lo_eval": lo_eval,
         },
     }
     proof_bytes = serialize_proof(proof_obj)
     total_ms = (time.perf_counter() - t_all0) * 1000.0
 
-    stats = {
+    return proof_bytes, {
         "prefill_replay_ms": round(prefill_ms, 2),
         "prover_crypto_ms": round(prover_ms, 2),
         "total_prove_ms": round(total_ms, 2),
         "proof_bytes": len(proof_bytes),
         "proof_kb": round(len(proof_bytes) / 1024.0, 2),
     }
-    return proof_bytes, stats
