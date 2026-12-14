@@ -1,0 +1,55 @@
+name: TokenScope CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust-and-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Run Rust release test suite (TS01 + TS02 + parser fuzzing)
+        working-directory: crates/tokenscope-core
+        run: cargo test --release
+      - name: Build native verifier and verify TS02B bundle
+        working-directory: crates/tokenscope-core
+        run: |
+          cargo build --release --bin tokenscope-verify
+          ./target/release/tokenscope-verify ../../vectors/honest_2layer_ts02.ts02b --expected-digest e6c3b990a7ab0718fbb5d3f75fb8ccc81e17151d90df62b49727c8c481bd80b2
+      - name: Build WASM verifier and test in Node.js WebAssembly
+        working-directory: crates/tokenscope-core
+        run: |
+          cargo build --release --lib --target wasm32-unknown-unknown
+          node -e '
+            const fs = require("fs");
+            const wasm = fs.readFileSync("target/wasm32-unknown-unknown/release/tokenscope_core.wasm");
+            const bundle = fs.readFileSync("../../vectors/honest_2layer_ts02.ts02b");
+            WebAssembly.instantiate(wasm, {}).then(({ instance }) => {
+              const { memory, ts_alloc, ts_dealloc, ts_verify_ts02_bundle, ts_result_ptr } = instance.exports;
+              const ptr = ts_alloc(bundle.length);
+              new Uint8Array(memory.buffer, ptr, bundle.length).set(bundle);
+              const outLen = ts_verify_ts02_bundle(ptr, bundle.length);
+              const txt = new TextDecoder().decode(new Uint8Array(memory.buffer, ts_result_ptr(), outLen));
+              ts_dealloc(ptr, bundle.length);
+              const r = JSON.parse(txt);
+              console.log("WASM CI:", r);
+              if (!r.accepted || !r.weight_openings_verified) process.exit(1);
+            });
+          '
+
+  python-cpu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install NumPy and run CPU verification suite
+        run: |
+          pip install numpy
+          python3 tokenscope/tests/test_cpu_suite.py

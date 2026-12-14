@@ -1,13 +1,14 @@
 [package]
 name = "tokenscope-core"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Zero-dependency Rust TS01 binary parser, canonical LUT builder, and experimental uncomposed transcript verifier"
+description = "Zero-dependency Rust + WASM verifier for TokenScope TS02 composed F_{p^2} Ligero PCS proofs and legacy TS01 transcripts"
 license = "MIT"
 
 [lib]
 name = "tokenscope_core"
 path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
 
 [[bin]]
 name = "tokenscope-verify"
@@ -16,3 +17,4 @@ path = "src/main.rs"
 [profile.release]
 opt-level = 3
 lto = true
+codegen-units = 1

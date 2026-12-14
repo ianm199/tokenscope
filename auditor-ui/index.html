@@ -257,15 +257,15 @@
   <div class="mental-model">
     <div class="mm-card">
       <div class="mm-title">What Replay Verifies (Sound)</div>
-      <div class="mm-body">Deterministic single-pass replay re-executes the exact public <code>INT8</code> weights, scales, biases, <code>RMSNorm</code> gains, and <code>RoPE</code> tables in ~200 ms with <strong>0 soundness error</strong> and <strong>0% provider proving cost</strong>.</div>
+      <div class="mm-body">Deterministic single-pass replay re-executes the exact public <code>INT8</code> weights, scales, biases, <code>RMSNorm</code> gains, and <code>RoPE</code> tables in <strong>17.7 ms</strong> (1.5B, S=64) to <strong>42.9 ms</strong> (7B, S=64) on L4 with <strong>0 soundness error</strong> and <strong>0% provider proving cost</strong>.</div>
     </div>
     <div class="mm-card">
-      <div class="mm-title">0-Bit KV-Cache = Prefill</div>
-      <div class="mm-body">Associative exact integer math (<code>int8 &times; int8 &rarr; int32</code>) yields <strong>0-bit identical logits</strong> between token-by-token decode and one parallel prefill pass, eliminating floating-point rounding drift.</div>
+      <div class="mm-title">0-Bit KV-Cache = Prefill = Cross-GPU</div>
+      <div class="mm-body">Associative exact integer math (<code>int8 &times; int8 &rarr; int32</code>) plus 14-bit Flash integer attention yields <strong>0-bit identical logits</strong> across token-by-token decode (B=1..32), one parallel prefill pass, and distinct GPU architectures.</div>
     </div>
     <div class="mm-card">
-      <div class="mm-title">Experimental TS01 Trace Below</div>
-      <div class="mm-body">The 28-layer grid shows our experimental uncomposed <code>TS01</code> Sumcheck/LogUp trace on reference-prover receipts (not sound against a custom malicious prover). The accept/reject verdict is driven by sound deterministic replay.</div>
+      <div class="mm-title">Archived TS01 Trace + Live TS02 WASM</div>
+      <div class="mm-body">The 28-layer grid replays an archived <code>TS01</code> diagnostic trace; the accept/reject verdict is driven by sound deterministic replay. For the zero-gap composed <code>F_{p&sup2;}</code> + Ligero PCS cryptographic verifier (<code>TS02</code>), open the <a href="../demo/" style="color:var(--accent);">live Rust/WASM Demo</a>.</div>
     </div>
   </div>
 
@@ -449,7 +449,7 @@
     const vb = document.getElementById("verdictBox");
     vb.className = "verdict";
     document.getElementById("verdictTitle").textContent = "AWAITING AUDIT CHALLENGE";
-    document.getElementById("verdictDetail").textContent = "Completion committed. Click Audit to demand a 28-layer TokenScope cryptographic proof.";
+    document.getElementById("verdictDetail").textContent = "Completion committed. Click Audit to run deterministic replay and inspect the archived 28-layer TS01 diagnostic trace.";
     document.getElementById("verdictTag").textContent = "READY";
     ["rKb", "rPf", "rPr", "rVer", "rTax"].forEach(id => (document.getElementById(id).textContent = "—"));
   }
@@ -545,8 +545,8 @@
     document.getElementById("sendBtn").disabled = true;
     const vb = document.getElementById("verdictBox");
     vb.className = "verdict busy";
-    document.getElementById("verdictTitle").textContent = "PROVING & VERIFYING 28 LAYERS ON L4...";
-    document.getElementById("verdictDetail").textContent = `Replaying ${lastReqId} in 1 parallel causal prefill pass -> SHA-256 Fiat-Shamir -> folding 197 public matrices...`;
+    document.getElementById("verdictTitle").textContent = "REPLAYING & INSPECTING 28-LAYER TRACE ON L4...";
+    document.getElementById("verdictDetail").textContent = `Replaying ${lastReqId} in 1 parallel causal prefill pass and loading the archived experimental TS01 diagnostic trace...`;
     document.getElementById("verdictTag").textContent = "RUNNING";
     addLog(`POST /v1/audit/prove {request_id: "${lastReqId}"}`, "info");
 

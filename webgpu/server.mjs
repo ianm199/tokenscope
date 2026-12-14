@@ -16,6 +16,8 @@ const MIME = {
   ".mjs": "application/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".bin": "application/octet-stream",
+  ".ts02b": "application/octet-stream",
+  ".wasm": "application/wasm",
   ".css": "text/css; charset=utf-8",
 };
 

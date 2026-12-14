@@ -1,114 +1,130 @@
-# TokenScope
+# TokenScope (`v0.2.0`)
 
-**[Live Site](https://ianm199.github.io/tokenscope/) · [Live Browser WebGPU Demo](https://ianm199.github.io/tokenscope/demo/) · [Formal Paper (HTML)](https://ianm199.github.io/tokenscope/paper/) · [Paper PDF](https://ianm199.github.io/tokenscope/paper/tokenscope.pdf) · [Auditor UI](https://ianm199.github.io/tokenscope/auditor/) · [Protocol Spec](docs/SPEC.md)**
+**Deterministic Exact-`INT8` LLM Replay Auditing, Live `vLLM` Integration, and Composed `TS02` Reference Verifier**
 
-Deterministic exact-`INT8` LLM serving and zero-soundness-error post-hoc replay auditing — plus an experimental, uncomposed `F_{2^61-1}` Sumcheck/LogUp prototype (`TS01`) with a zero-dependency pure-Rust parser and a live browser WebGPU demo.
+[![Live Site & Paper](https://img.shields.io/badge/Live_Demo_%26_Paper-GitHub_Pages-0b726b)](https://ianm199.github.io/tokenscope/)
+[![Spec TS02](https://img.shields.io/badge/Spec-TS02-186b45)](docs/SPEC.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-### Core Result (NVIDIA L4, Archived in [`vectors/benchmarks_l4.json`](vectors/benchmarks_l4.json))
+TokenScope replaces non-associative floating-point inference with associative exact-`INT8` / `Q14` integer arithmetic across every Transformer operation (9 fused NVRTC/CuPy CUDA kernels, `O(S)` 14-bit Flash-style integer attention, canonical 40-digit `Decimal` LUTs, and CPU IEEE-754 `float64` weight quantization). Because integer addition and fixed-point rounding are exact across batch sizes and GPU architectures, an independent auditor holding the prompt, tokenizer, and sampling parameters can verify a provider's completion via one parallel causal-prefill pass with **`0` soundness error, `0%` provider proving overhead, and `0` proof bytes**.
 
-Standard `BF16` inference is non-associative across KV-cache decode and parallel prefill: across 10 WikiText-2 prompts (`640` generated tokens) on an NVIDIA L4, `BF16` KV-cache decode vs. `BF16` prefill produces **`11/640` greedy token flips (`1.72%`, max `L_inf = 4.61`)** on `Qwen2.5-7B-Instruct` and **`6/640` flips (`0.94%`, max `L_inf = 0.69`)** on `Qwen2.5-1.5B-Instruct`. TokenScope replaces every transformer operation (linear projections, `RMSNorm`, `RoPE`, `SiLU`, causal attention, and seeded `T > 0` `top_p` sampling) with associative exact integer arithmetic (`int8 x int8 -> int32`, `Q14` residual stream, `Q22` scales, and four canonical `65,536`-entry lookup tables).
-
-- **0-bit KV-cache vs. prefill parity:** Autoregressive KV-cache decode and a single parallel causal-prefill pass over `prompt + gen[:-1]` produce **`0`-bit identical `int32` logits** on both `Qwen2.5-1.5B-Instruct` and `Qwen2.5-7B-Instruct`.
-- **Sound deterministic replay auditing (`tokenscope/replay_auditor.py`):** An auditor holding public weights checks any completed turn in one parallel pass (**`202.8 ms`** on `Qwen2.5-7B` at `S=64`, 5-run median) with **`0` soundness error**, **`0%` provider proving work**, and **`0` proof bytes**, catching **8/8 live attacks** (silent `INT4`, real `Qwen2.5-0.5B` checkpoint swap, real 1-step PyTorch SGD rank-4 LoRA, 1-bit `L17` weight flip, `L5` bias edit, zeroed `final_ln_gamma`, last-token forgery, and seeded `T=0.7, top_p=0.9` sampling forgery).
-- **WikiText-2 quality (first 1,025 tokens of `Salesforce/wikitext-2-raw-v1` test split):** `Qwen2.5-7B` Exact-`INT8` scores `6.164` PPL vs. `5.742` `BF16` (`+7.3%`) at 1,024 tokens (`1.5B`: `7.587` vs. `6.830` `BF16`, `+11.1%`, `0.977` logit cosine).
-- **Serving throughput tradeoff (honest status):** The current Python/CuPy reference decode loop serves one sequence at a time at **`5.10 tok/s` (`1.5B`)** and **`5.15 tok/s` (`7B`)** (launch-bound eager Python dispatch), versus `31.6–240.8 tok/s` (`1.5B`) and `17.1–127.1 tok/s` (`7B`) for `BF16` PyTorch KV-cache decode (`B=1..8`). Closing this serving speed gap via C++/CUDA Graphs is the primary `v0.2` engineering step.
-- **Short-context replay vs. single-turn Sumcheck:** On short turns (`S ≈ 52–64`) when the auditor holds the weights on GPU, deterministic replay (`202.8 ms` at `S=64`, `219.3 ms` at `S=52` on `7B`) beats our experimental `TS01` Sumcheck prototype (`227.3 ms` GPU verify + `983.6 ms` prove at `S=52`) with zero soundness error. At long contexts (`S=1,024`, where replay takes `3,996.8 ms`) or multi-turn batches, composed GKR (`TS02`) becomes advantageous because its `197` weight folds do not grow with `S`.
-
-### Exact Status & Security Boundaries
-
-- **Sound today (`tokenscope/replay_auditor.py`):** Deterministic exact-`INT8` single-pass replay auditing has `0` soundness error and checks every parameter committed in `model_digest` (weights, `Q22` scales, biases, `RMSNorm` gains, `RoPE` prefix, and LUTs) plus greedy or seeded `T > 0` token selection. Note: all tests so far ran provider and auditor in the same process on one L4; cross-machine replay completeness remains untested.
-- **Experimental / uncomposed prototype (`TS01` in `prover.py`, `verifier.py`, `crates/tokenscope-core`):** `TS01` does **not** yet wire activations backward through GKR layers or bind `gen_tokens` inside the Sumcheck transcript; an all-zero proof with valid public weight openings passes both verifiers (confirmed and checked in as `test_known_ts01_uncomposed_all_zero_forgery` and `known_all_zero_forgery_accepted: true` in `vectors/benchmarks_l4.json`). Use deterministic replay auditing for sound verification.
-- **vLLM integration (`tokenscope/vllm_plugin.py`):** Design sketch and standalone linear seam only; not yet integrated with a live `vllm serve` runtime (see [`docs/VLLM_INTEGRATION_SPEC.md`](docs/VLLM_INTEGRATION_SPEC.md)).
-- **Software vs. hardware boundary:** Verifying returned tokens came from exact public weights does not bound separate workloads run on spare GPUs or idle cycles; bounding off-ledger compute requires hardware metering.
+- **Live Website & Paper:** [https://ianm199.github.io/tokenscope/](https://ianm199.github.io/tokenscope/)
+- **Interactive WebGPU + Compiled Rust WASM Verifier:** [https://ianm199.github.io/tokenscope/demo/](https://ianm199.github.io/tokenscope/demo/)
+- **Formal Technical Paper (HTML / PDF / LaTeX):** [https://ianm199.github.io/tokenscope/paper/](https://ianm199.github.io/tokenscope/paper/) · [`paper/tokenscope.pdf`](paper/tokenscope.pdf)
+- **Archived 28-Layer Auditor UI:** [https://ianm199.github.io/tokenscope/auditor/](https://ianm199.github.io/tokenscope/auditor/)
+- **Protocol & vLLM Specs:** [`docs/SPEC.md`](docs/SPEC.md) · [`docs/VLLM_INTEGRATION_SPEC.md`](docs/VLLM_INTEGRATION_SPEC.md)
 
 ---
 
-## Measured Benchmarks (NVIDIA L4, `vectors/benchmarks_l4.json`)
+## Verified Empirical Results (All Archived in `vectors/`)
 
-Replay scaling and experimental `TS01` timings are 5-run warmed-up medians; `BF16` and Exact-`INT8` decode throughputs are 3-run warmed-up medians; attack checks are single runs.
+### 1. Throughput, Replay Scaling, and Cross-GPU Determinism
 
-### 1. WikiText-2 Perplexity (First 1,025 Tokens, `Salesforce/wikitext-2-raw-v1` Test Split) & `BF16` Drift (640 Tokens)
+| Benchmark (Archived Vector & Config / Digest) | Measured Result |
+|---|---|
+| **`Qwen2.5-1.5B-Instruct` Decode (`wave1_l4_results.json`, SmoothQuant `04999f20...`, L4)** | `114.0` (`B=1`), `714.7` (`B=8`), `1,112.2` (`B=16`), **`1,777.0 tok/s`** (`B=32`, offline `generate_batch`); **`0`-bit batch invariance** (`B=1..32 == prefill`) vs. eager PyTorch `BF16` `30.0` (`B=1`, `3.79×`) / `234.2 tok/s` (`B=8`, `3.05×`, `v02_redteam_and_parity_l4.json`, 64 tok) |
+| **`Qwen2.5-7B-Instruct` Decode (`wave1_l4_results.json`, SmoothQuant `a614453a...`, L4)** | `31.6` (`B=1`), `209.5` (`B=8`), **`340.5 tok/s`** (`B=16`, offline `generate_batch`); **`0`-bit batch invariance** vs. eager PyTorch `BF16` `17.1` (`B=1`, `1.85×`) / `127.1 tok/s` (`B=8`, `1.65×`, 32 tok in `benchmarks_l4.json`) |
+| **Single-Pass Sound Replay (`wave1_l4_results.json`, L4)** | **`1.5B`:** `17.7 ms` (`S=64`), `78.0 ms` (`S=512`), `231.3 ms` (`S=1,024`), `2,531.6 ms` (`S=4,096`), `9,253.6 ms` (`S=8,192`) · **`7B`:** `42.9 ms` (`S=64`), `214.5 ms` (`S=512`), `558.7 ms` (`S=1,024`), `6,147.4 ms` (`S=4,096`), `22,031.9 ms` (`S=8,192`) |
+| **Cross-GPU Architecture Parity (`cross_gpu_parity.json`, Raw `56f95d1e...`, 1.5B)** | **NVIDIA Ada Lovelace L4 (`SM 8.9`) == NVIDIA Turing Tesla T4 (`SM 7.5`):** `0`-bit identical `model_digest`, `0`-bit identical `logits_sha256` across all `7,900,672` `int32` logits (`52 × 151,936`), and cross-GPU replay `ACCEPTED` |
+| **CUDA Kernels vs. CPU Reference (`v02_redteam_and_parity_l4.json`)** | **`0`-bit match** (both prefill and decode) between the 9 fused NVRTC/CuPy CUDA kernels and pure-integer `cpu_reference.py` (`2L, D=128, D_ffn=256, H=2, H_kv=1, V=64, S=8`) |
+| **Live `vLLM 0.35.0` Parity (`wave2_vllm_l4.json`, Raw `56f95d1e...`, 1.5B, L4)** | Out-of-tree `vllm.ModelRegistry.register_model` (`max_num_seqs=1`, `enforce_eager=True`, `dtype="float32"`, `generation_config="vllm"`, greedy `temperature=0.0`): `103.89 tok/s` output (`0.62 s`), `64/64` tokens matched standalone replay (`33.45–34.25 ms`) |
 
-| Model | Vocab | `128` tok (`BF16` / `INT8`) | `512` tok (`BF16` / `INT8`) | `1,024` tok (`BF16` / `INT8`) | `BF16` KV vs. Prefill (10×64 tok) | Exact-`INT8` KV vs. Prefill |
-|---|---:|---:|---:|---:|---:|---:|
-| `Qwen2.5-1.5B-Instruct` | `151,936` | `10.474` / `11.567` | `8.856` / `9.601` | `6.830` / `7.587` (`+11.1%`) | `6/640` flips (`0.69 L_inf`) | **`0 bits`** |
-| `Qwen2.5-7B-Instruct` | `152,064` | `9.656` / `10.579` | `7.420` / `8.012` | `5.742` / `6.164` (`+7.3%`) | `11/640` flips (`4.61 L_inf`) | **`0 bits`** |
+*Note on serving batch sizes:* The shipped HTTP server (`tokenscope/server.py`) and vLLM adapter (`tokenscope/vllm_plugin.py`) currently serve `B=1` requests; `B=8..32` throughputs are measured via offline batched `ExactInt8QwenModel.generate_batch`.
 
-### 2. Replay Scaling, Decode Throughput & Experimental `TS01`
+### 2. Quality & Adversarial Detection
 
-| Model | Replay `S=64` | Replay `S=256` | Replay `S=512` | Replay `S=1024` | Exact-`INT8` (`B=1`) vs. `BF16` (`B=1` / `B=8`) | Exp. `TS01` Prove / GPU Ver. (`S=52`) |
-|---|---:|---:|---:|---:|---:|---:|
-| `Qwen2.5-1.5B` | `204.1 ± 3.2 ms` | `214.3 ± 1.7 ms` | `436.5 ± 2.0 ms` | `1,677.4 ± 0.4 ms` | `5.1` vs. `31.6` / `240.8 tok/s` | `890.2` / `161.2 ms` (`7.33 ms` Rust tr.) |
-| `Qwen2.5-7B` | `202.8 ± 1.1 ms` | `399.1 ± 3.2 ms` | `1,287.6 ± 0.9 ms` | `3,996.8 ± 8.0 ms` | `5.2` vs. `17.1` / `127.1 tok/s` | `983.6` / `227.3 ms` (`721.8 KB`) |
+| Evaluation (Archived Vector & Config) | Result |
+|---|---|
+| **Full WikiText-2 Test (`297,984` tok, `wave1_l4_results.json`, default SmoothQuant)** | **`1.5B` (`04999f20...`):** `11.057` vs. `10.707` `BF16` (**`+3.26%`**) · **`7B` (`a614453a...`):** `8.623` vs. `8.319` `BF16` (**`+3.65%`**) |
+| **MMLU 500-Question Eval (`wave1_7b_quality.json`, `7B` `sq_a0.70_novo`, WT-2 `8.637` / `+3.82%`)** | `BF16` `360/500` (`72.0%`, 95% CI `±3.9 pp`) vs. Exact-`INT8` **`351/500` (`70.2%`, 95% CI `±4.0 pp`)** |
+| **`v0.2.0` Multi-Prompt Red-Team Replay (`v02_redteam_and_parity_l4.json`, 3 prompts × 8 attacks, 1.5B Raw `56f95d1e...`)** | **`21/21` caught across all 7 output-altering attacks** (`INT4` L5 `3/3`, real `Qwen2.5-0.5B` swap `3/3`, real 1-step SGD LoRA L10 `3/3`, `L5` bias edit `3/3`, zeroed `final_ln_gamma` `3/3`, last-token forgery `3/3`, seeded `T=0.7/top_p=0.9` forgery `3/3`). Single-LSB edit `4_deep_1bit_l17` (1 bit out of 1.54B weights) was **`0/3` caught by output-token replay** (output-invisible across all 3 prompts; max logit shift `40,700` Q14 on prompt 0 without flipping argmax). |
+| **Live 7B Server EOS & Truncation (`wave1_7b_quality.json`)** | Honest EOS stop `ACCEPTED` (`39.79 ms`, `30.87 tok/s`), seeded `T=0.7/top_p=0.9` `ACCEPTED` (`47.55 ms`), `early_truncation` (`16 < 32`) & `claimed_stop_without_eos` `REJECTED` |
 
-**Auditor GPU overhead formula:** For random audit rate $r$, turn output length $L_{\text{gen}}$, serving throughput $T_{\text{serve}}$ (tok/s), and replay latency $t_{\text{replay}}(S)$, auditor GPU compute as a fraction of serving GPU compute is $r \cdot t_{\text{replay}}(S) \cdot T_{\text{serve}} / L_{\text{gen}}$ (while provider proving work is `0%`; the provider's serving cost is the exact-`INT8` engine speed above). On `Qwen2.5-7B` (`S=64`, `L_gen=32`, `r=1%`): `0.11%` at `17.1 tok/s` (`B=1`), `0.81%` at `127.1 tok/s` (`B=8`), and `3.17%` at `500 tok/s`.
+### 3. Composed `TS02` Reference Protocol (Small-Model Proof System + Rust/WASM Verifier)
 
-### 3. Deterministic Replay Red-Team Suite (`Qwen2.5-1.5B`, 8/8 Caught)
+- **Reference Model Dimensions:** `2` layers, `D=16`, `D_ffn=32`, `H=2`, `H_kv=1`, `vocab_size=32`, random weights (`seed=7`), `S=4` (`prompt_len=3`, `gen_tokens=[12, 7]`), reproducible via [`scripts/generate_ts02_vector.py`](scripts/generate_ts02_vector.py) (`vectors/ts02_reference_meta.json`).
+- **Cryptographic Architecture:** Composed GKR + Sumcheck + 2-phase LogUp-PIOP over $\mathbb{F}_{(2^{61}-1)^2}$ + rate-$1/8$ Ligero-style Reed-Solomon SHA-256 Merkle PCS (Ames et al., CCS '17; `tokenscope/ts02_protocol.py`, `tokenscope/ts02_pcs.py`, `crates/tokenscope-core/src/{ts02.rs,fp2.rs}`). Fixed protocol constant `t = 128` column queries absorbed into the Fiat-Shamir transcript yields **$\ge 106$ provable bits** under unique-decoding proximity gaps ($\delta = (1-\rho)/2 = 7/16$, BCIKS20 FOCS '20) and **$\approx 122$-bit field-limited soundness** under Johnson-bound proximity gaps (BCIKS20).
+- **Bundle Size, Prover Time, and Verifier Speed:** `1,299,545` B (`1,269.1 KB`) total = **`12.9 KB` public weights + `1,256.2 KB` proof payload** (`1,043` main + `12` inverse claims). Python CPU prover takes **`33.9 s`**; zero-dependency Rust verifier (`zero unsafe` in verifier core; `2` raw-pointer FFI blocks in `wasm.rs`) verifies in **`21.7 ms` native CLI** (`--expected-digest`) and **`33.6 ms` in WebAssembly** (`243.1 KB` `.wasm`). Because the `.ts02b` bundle ships all public weights, verifier cost is linear in parameter count.
+- **Adversarial Suites:** `20/20` single-field & structural attacks rejected in Python (`tokenscope/tests/test_cpu_suite.py`, including non-pow2 `S=5` rejection and `n_layers=3` completeness); `7` Rust unit tests (`cargo test --release`) verify honest acceptance, digest pinning, 7 distinct bundle-tamper cases, and 200-case parser fuzzing.
 
-| Attack | Modification | Caught by Replay (`0`-bit exact) |
-|---|---|---|
-| 1. Silent `INT4` downgrade | L5 `gate_proj` quantized to 4-bit steps | `token_mismatch_at_pos_0` (`211.8 ms`) |
-| 2. Real model swap | Served real `Qwen2.5-0.5B-Instruct` | `token_mismatch_at_pos_0` (`210.9 ms`) |
-| 3. Real 1-step SGD LoRA | 1 backprop step, rank-4 on L10 `up_proj` (`max Δ = 9e-5`, `1,777` weights) | `token_mismatch_at_pos_0` (`210.7 ms`) |
-| 4. Deep 1-bit tamper | Single element `L17 down_proj[0,0] += 1` | `token_mismatch_at_pos_21` (`211.2 ms`) |
-| 5. Bias tamper | `L5 q_proj_b += 1000` | `token_mismatch_at_pos_0` (`210.3 ms`) |
-| 6. `RMSNorm` gain tamper | `final_ln_gamma.zero_()` | `token_mismatch_at_pos_0` (`212.4 ms`) |
-| 7. Last-token forgery | Honest weights, alter final token (`pos 31`) | `token_mismatch_at_pos_31` (`211.9 ms`) |
-| 8. Seeded `T=0.7, top_p=0.9` forgery | Honest weights, alter final sampled token | `token_mismatch_at_pos_23` (`222.9 ms`) |
+---
+
+## Security Scope & Honest Limitations
+
+- **TokenScope-engine providers only:** Bit-exact replay auditing applies only to providers running the TokenScope exact-`INT8` engine. Stock `BF16` vLLM/SGLang endpoints are non-associative across batch sizes and cannot be replay-verified at `0` bits.
+- **Independent auditor preconditions:** Sound replay requires an independent auditor holding the public model, the client's raw prompt text, canonical tokenizer, chat template, and requested sampling parameters (`POST /v1/audit/replay` on `server.py` is a local self-test/debug route).
+- **Unaudited turns & privacy:** Spot-checking audits a random fraction $r$ of turns (`1 - (1-r)^N`); unaudited turns pass unless caught statistically, and replay auditing reveals prompt and completion tokens to the auditor (zero prompt/output privacy).
+- **Output-invisible weight edits:** Output-only replay catches any weight or runtime tamper that flips at least one sampled token on an audited turn. A microscopic edit that never flips a sampled token (such as our `4_deep_1bit_l17` single-LSB test) is not detected by token-only replay and requires cryptographic weight proofs (`TS02`) or logit-hash commitments.
+- **Parallel shadow hardware:** No software-only proof or replay protocol prevents a sovereign chip owner from running covert training on idle cycles or parallel GPUs; bounding total physical compute requires hardware metering.
 
 ---
 
 ## Quickstart
 
-### 1. Sound Deterministic Replay Auditor CLI (NVIDIA GPU)
-Replays the exact golden vector turn from [`vectors/golden_v1.json`](vectors/golden_v1.json) (`"accepted": true`):
+### 1. Zero-GPU Verification (CPU Suite + Native Rust CLI)
+
+```bash
+# Run canonical LUT, F_{p^2} NTT, Ligero PCS (t=128), and 20-attack TS02 suite
+python3 tokenscope/tests/test_cpu_suite.py
+
+# Build & run zero-dependency Rust verifier CLI with pinned expected model_digest
+cd crates/tokenscope-core
+cargo test --release
+cargo run --release --bin tokenscope-verify -- \
+  ../../vectors/honest_2layer_ts02.ts02b \
+  --expected-digest e6c3b990a7ab0718fbb5d3f75fb8ccc81e17151d90df62b49727c8c481bd80b2
+```
+
+### 2. Production GPU Serving & Independent Replay Auditing
+
 ```bash
 pip install -e ".[cuda]"
-python3 -c '
-import json, subprocess, sys
-g = json.load(open("vectors/golden_v1.json"))
-sys.exit(subprocess.call([sys.executable, "tokenscope/cli.py",
-  "--model", g["model_id"],
-  "--expected-prompt-json", json.dumps(g["prompt_tokens"]),
-  "--expected-gen-json", json.dumps(g["gen_tokens_t0"])]))
-'
+
+# Start exact-INT8 OpenAI-compatible HTTP server (B=1, CUDA-Graph decode, max_tokens capped)
+python3 -m tokenscope.server --model Qwen/Qwen2.5-1.5B-Instruct --port 8000
+
+# Independently replay-audit a transcript on an auditor GPU (0 soundness error)
+tokenscope-verify-gpu \
+  --model Qwen/Qwen2.5-1.5B-Instruct \
+  --expected-prompt-json "$(python3 -c 'import json; print(json.dumps(json.load(open("vectors/golden_v1.json"))["prompt_tokens"]))')" \
+  --expected-gen-json "$(python3 -c 'import json; print(json.dumps(json.load(open("vectors/golden_v1.json"))["gen_tokens"]))')"
 ```
 
-### 2. Full Ground-Truth L4 Suite (WikiText-2 + 8 Attacks + Scaling)
-```bash
-python3 tokenscope/tests/test_ground_truth_suite.py
+### 3. Live Out-of-Tree `vLLM 0.35.0` Registration (Single-Sequence, Eager, Greedy)
+
+```python
+from vllm import LLM, SamplingParams, ModelRegistry
+from tokenscope.vllm_plugin import build_vllm_exact_model_class
+
+ModelRegistry.register_model("Qwen2ForCausalLM", build_vllm_exact_model_class())
+llm = LLM(
+    model="Qwen/Qwen2.5-1.5B-Instruct",
+    dtype="float32",           # preserves exact Q14 int32 logits; weights stay INT8
+    max_model_len=1024,        # must be <= 4096
+    max_num_seqs=1,            # current single-sequence ExactKVCache adapter
+    enforce_eager=True,        # internal TokenScope decode CUDA Graph stays active
+    generation_config="vllm",  # disables hidden HF repetition_penalty
+)
+outputs = llm.generate(["What is 17 * 23?"], SamplingParams(temperature=0.0, max_tokens=32))
 ```
 
-### 3. Experimental `TS01` Pure-Rust Parser & Transcript Verifier (`crates/tokenscope-core`)
-```bash
-cd crates/tokenscope-core
-cargo test --release   # includes canonical LUT hash parity, parser hardening, and documented all-zero forgery test
-cargo run --release -- ../../vectors/honest_1.5b.proof
-cargo run --release -- ../../vectors/cheat_last_token_1.5b.proof
-```
-Note: `tokenscope-verify` reports `"protocol_status":"experimental_uncomposed"` and `"weight_openings_verified":false`.
-
-### 4. Live Browser WebGPU Demo & Archived Auditor UI (Node 20+)
-```bash
-node webgpu/prepare_model.mjs   # downloads & quantizes SmolLM2-135M (~129 MiB)
-node webgpu/server.mjs          # http://127.0.0.1:8765
-node auditor-ui/server.mjs      # http://127.0.0.1:8788 (archived L4 session)
-```
+Reproducible scripts: [`scripts/run_v02_gpu_verification.py`](scripts/run_v02_gpu_verification.py), [`scripts/run_vllm_parity.py`](scripts/run_vllm_parity.py), [`scripts/generate_ts02_vector.py`](scripts/generate_ts02_vector.py).
 
 ---
 
 ## Repository Layout
 
-- `tokenscope/quant_engine.py` — Exact-`INT8` engine, full parameter `model_digest`, fused `__dp4a` GEMV, canonical LUTs, exact integer `top_p` seeded sampler.
-- `tokenscope/replay_auditor.py` & `tokenscope/cli.py` — Sound deterministic single-pass replay auditor and standalone GPU CLI.
-- `tokenscope/prover.py`, `tokenscope/verifier.py`, `tokenscope/cuda_m61.py`, `tokenscope/proof_format.py`, `tokenscope/transcript.py` — Experimental uncomposed `TS01` Sumcheck/LogUp prototype.
-- `tokenscope/vllm_plugin.py` & `docs/VLLM_INTEGRATION_SPEC.md` — Out-of-tree vLLM integration design sketch (not yet integrated into live `vllm serve`).
-- `crates/tokenscope-core/` — Zero-dependency pure-Rust `TS01` parser, canonical LUT builder, and transcript verifier with hardened validation tests.
-- `docs/SPEC.md` — Exact specification matching the code line-for-line, including known `TS01` uncomposed gaps.
-- `paper/` — Formal paper in HTML + KaTeX (`paper/index.html`), PDF (`paper/tokenscope.pdf`), LaTeX (`paper/tokenscope.tex`), and verified BibTeX (`paper/references.bib`).
-- `vectors/` — Archived L4 ground-truth benchmark results (`benchmarks_l4.json`), golden vectors (`golden_v1.json`), and experimental `.proof` files.
-- `webgpu/` & `auditor-ui/` — Live WebGPU `SmolLM2-135M` exact-`INT8` Freivalds demo (+ WGSL kernel microbenchmark) and archived 28-layer L4 auditor dashboard.
+| Path | Description |
+|---|---|
+| `tokenscope/quant_engine.py`, `cuda_exact_ops.py` | 9 fused NVRTC/CuPy kernels, `ExactKVCache`, CUDA-Graph `B=1..32` decode, 14-bit Flash attention, CPU `float64` weight quantization |
+| `tokenscope/replay_auditor.py`, `server.py`, `cli.py` | Sound single-pass replay auditor (EOS/truncation/bounds), `B=1` OpenAI-compatible HTTP server, CLI with `--smoothquant` |
+| `tokenscope/vllm_plugin.py` | Out-of-tree `vLLM` `Qwen2ForCausalLM` adapter (`max_num_seqs=1`, eager, greedy) + TTL ring buffer sidecar |
+| `tokenscope/smoothquant.py`, `canonical_luts.py`, `cpu_reference.py` | Offline SmoothQuant folding, 40-digit `Decimal` canonical LUTs (`188.8 KB` zlib), pure-integer NumPy CPU reference |
+| `tokenscope/ts02_*.py` | Reference `TS02` prover/verifier over $\mathbb{F}_{p^2}$ + Ligero Merkle PCS (`t=128`) + 2-phase LogUp + `TS02B` codec |
+| `crates/tokenscope-core/` | Zero-dependency Rust `TS02` verifier (native CLI `--expected-digest` + `wasm32` `243 KB` library; rejects legacy `TS01` by default) |
+| `webgpu/`, `auditor-ui/`, `paper/`, `site/` | Browser WebGPU + Rust WASM demo, archived 28-layer Auditor UI, formal paper (HTML/PDF/LaTeX/BibTeX), GitHub Pages site |
+| `vectors/` | Archived ground-truth JSONs (`wave1_l4_results.json`, `wave1_7b_quality.json`, `cross_gpu_parity.json`, `wave2_vllm_l4.json`, `v02_redteam_and_parity_l4.json`, `ts02_reference_meta.json`, `golden_v1.json`) and `honest_2layer_ts02.ts02b` |
 
 ## License
 
-MIT
+MIT License — see [`LICENSE`](LICENSE).

@@ -18,7 +18,7 @@
 \newtheorem{proposition}{Proposition}
 \newtheorem{remark}{Remark}
 
-\title{\textbf{TokenScope: Deterministic Exact-INT8 Replay Auditing for Public-Weight LLMs and a Systems Analysis of Public-Weight Sumcheck}}
+\title{\textbf{TokenScope: Batch-Invariant Cross-GPU Exact-INT8 Replay Auditing and Composed $\mathbb{F}_{p^2}$ Reference Verification for Public-Weight LLMs}}
 
 \author{
   Ian McLaughlin \\
@@ -32,196 +32,176 @@
 \maketitle
 
 \begin{abstract}
-Untrusted inference providers serving open-weight large language models can downgrade weights to 4-bit precision, substitute smaller checkpoints, apply covert fine-tuning updates, alter biases or normalization gains, or modify returned tokens while advertising an honest model name. Standard \texttt{BF16} inference engines suffer from non-associative floating-point rounding between KV-cache decode and parallel prefill: across 10 WikiText-2 prompts (640 generated tokens) on an NVIDIA L4 GPU, \texttt{BF16} KV-cache decode versus \texttt{BF16} prefill produces \textbf{11/640 greedy token flips} (1.72\%, max $L_\infty = 4.61$) on \texttt{Qwen2.5-7B-Instruct} and \textbf{6/640 flips} (0.94\%, max $L_\infty = 0.69$) on \texttt{Qwen2.5-1.5B-Instruct}.
+Untrusted inference providers serving open-weight large language models can downgrade precision to 4-bit, substitute smaller checkpoints, inject covert fine-tuning updates, alter biases or normalization gains, truncate generations early, or forge returned tokens while advertising an honest model name. Standard \texttt{BF16} engines suffer from non-associative floating-point rounding between KV-cache decode and parallel prefill: across 10 WikiText-2 prompts (640 generated tokens) on an NVIDIA L4 GPU, \texttt{BF16} KV-cache decode versus \texttt{BF16} prefill produces \textbf{11/640 greedy token flips} (1.72\%, max $L_\infty = 4.61$) on \texttt{Qwen2.5-7B-Instruct} and \textbf{6/640 flips} (0.94\%, max $L_\infty = 0.69$) on \texttt{Qwen2.5-1.5B-Instruct}.
 
-We present \textbf{TokenScope}, a deterministic exact-\texttt{INT8} execution engine and post-hoc replay auditor for public-weight LLMs, together with an empirical systems comparison against our experimental Mersenne-61 Sumcheck/LogUp prototype (\texttt{TS01}). Executing every transformer operation---linear projections, \texttt{RMSNorm}, \texttt{RoPE}, \texttt{SiLU}, causal attention, and seeded $T>0$ nucleus (\texttt{top\_p}) sampling---in associative exact integer arithmetic (\texttt{int8} $\times$ \texttt{int8} $\to$ \texttt{int32}, \texttt{Q14} residual stream, \texttt{Q22} scales, and four canonical 65{,}536-entry lookup tables) yields \textbf{0-bit identical} \texttt{int32} logits between autoregressive KV-cache decode and a single parallel causal-prefill pass over the completed transcript. On the first 1{,}025 tokens of \texttt{Salesforce/wikitext-2-raw-v1} (test split), exact-\texttt{INT8} achieves 6.164 perplexity versus 5.742 for \texttt{BF16} (+7.3\%) on \texttt{Qwen2.5-7B} (and 7.587 vs.\ 6.830, +11.1\%, on \texttt{Qwen2.5-1.5B}).
+We present \textbf{TokenScope} (\texttt{v0.2.0}), combining (1) a fused CUDA-Graph exact-\texttt{INT8} execution engine and deterministic single-pass replay auditor with (2) \texttt{TS02}, a composed $\mathbb{F}_{p^2}$ + Reed--Solomon Ligero SHA-256 Merkle PCS reference verifier compiled to zero-dependency native Rust and browser WebAssembly. Replacing every transformer operation---linear projections, \texttt{RMSNorm}, \texttt{RoPE}, \texttt{SiLU}, 14-bit Flash-style $O(S)$ causal attention, and seeded $T>0$ nucleus (\texttt{top\_p}) sampling---with associative integer arithmetic and canonical CPU IEEE-754 \texttt{float64} weight quantization yields \textbf{0-bit identical} \texttt{int32} logits across \texttt{B=1..32} CUDA-Graph decode, single-pass prefill replay, pure-integer CPU reference, and distinct GPU microarchitectures: \texttt{Qwen2.5-1.5B-Instruct} (raw weights, digest \texttt{56f95d1e...}) generated on NVIDIA Ada Lovelace L4 (\texttt{SM 8.9}) and independently replayed on NVIDIA Turing Tesla T4 (\texttt{SM 7.5}) matches \texttt{model\_digest} and all 7{,}900{,}672 \texttt{int32} logits (\texttt{logits\_sha256}) to 0 bits. Under single-sequence eager greedy serving inside live \texttt{vLLM 0.35.0} (\texttt{max\_num\_seqs=1}, \texttt{enforce\_eager=True}, \texttt{dtype="float32"}), our out-of-tree adapter serves at 103.89\,tok/s output (0.62\,s across two 32-token prompts) and matches standalone replay on 64/64 generated tokens.
 
-Because decode matches single-pass prefill bit-for-bit, an auditor holding public weights checks any completed turn with \textbf{zero soundness error}, \textbf{0\% provider proving work}, and \textbf{0 proof bytes} in \textbf{202.8\,ms} on \texttt{Qwen2.5-7B} ($S=64$, 5-run median on L4), catching \textbf{8/8} live provider attacks including silent \texttt{INT4}, real \texttt{Qwen2.5-0.5B} substitution, a 1-step PyTorch SGD rank-4 LoRA update, a 1-bit weight flip, a bias edit, zeroed final \texttt{RMSNorm} gains, last-token forgery, and seeded $T=0.7$, $\mathrm{top\_p}=0.9$ sampling forgery. The current single-sequence Python/CuPy decode loop runs at 5.10--5.15\,tok/s (launch-bound; C++/CUDA Graph kernels are future work). Finally, we benchmark our experimental, uncomposed \texttt{TS01} Sumcheck/LogUp prototype (983.6\,ms prove and 227.3\,ms GPU verify at $S=52$ on 7B; 7.33\,ms 5-run median pure-Rust CPU transcript verification on 1.5B), confirm an explicit all-zero forgery gap when GKR layers are uncomposed, and show why deterministic replay beats single-turn public-weight Sumcheck on short contexts ($S \approx 52\text{--}64$) while composed GKR becomes attractive at long contexts or in large audit batches.
+On NVIDIA L4, offline batched CUDA-Graph exact-\texttt{INT8} decode outperforms eager PyTorch \texttt{BF16} (\texttt{transformers}): \textbf{114.0--1{,}777.0\,tok/s} ($B=1\dots32$) on \texttt{Qwen2.5-1.5B} (vs.\ 30.0--234.2\,tok/s eager \texttt{BF16} at 64 tok) and \textbf{31.6--340.5\,tok/s} ($B=1\dots16$) on \texttt{Qwen2.5-7B} (vs.\ 17.1--127.1\,tok/s eager \texttt{BF16} at 32 tok). Offline SmoothQuant folding plus 14-bit Flash integer attention achieves \textbf{11.057} vs.\ 10.707 \texttt{BF16} (+3.26\%, 1.5B) and \textbf{8.623} vs.\ 8.319 \texttt{BF16} (+3.65\%, 7B) across the full 297{,}984-token WikiText-2 test split, and \textbf{351/500} (70.2\%) vs.\ 360/500 (72.0\%) \texttt{BF16} on 500-question MMLU (\texttt{sq\_a0.70\_novo}, WT-2 8.637 / +3.82\%). Single-pass replay completes in \textbf{17.7\,ms} (1.5B) and \textbf{42.9\,ms} (7B) at $S=64$ (558.7\,ms at $S=1{,}024$, 22.03\,s at $S=8{,}192$), catching \textbf{21/21} output-altering red-team trials across 3 prompts (7/7 output-altering attacks) plus 2/2 live 7B EOS/truncation attacks with 0\% provider proving work, while honestly leaving a single-LSB 1-weight edit output-invisible (0/3 token flips). Finally, our composed \texttt{TS02} reference verifier checks a complete 2-layer synthetic Transformer ($D=16, D_{\mathrm{ffn}}=32, H=2, H_{\mathrm{kv}}=1, V=32, S=4$; 1{,}043 + 12 claims; fixed $t=128$ PCS queries giving $\ge 106$ provable unique-decoding bits; 1{,}269.1\,KB bundle = 12.9\,KB public weights + 1{,}256.2\,KB proof; 33.9\,s CPU prover) in \textbf{21.7\,ms} in native Rust and \textbf{33.6\,ms} in 243\,KB browser WebAssembly while rejecting 20/20 Python adversarial attacks and 7 Rust tamper tests.
 \end{abstract}
 
 \section{Introduction}
 
-Open-weight large language models such as Qwen2.5~\cite{yang2024qwen25} and SmolLM2~\cite{allal2025smollm2} are increasingly served through multi-provider API routers and third-party inference endpoints. When a client sends prompt $p$ and receives completion $g$, an untrusted provider faces direct economic incentives to cheat: quantizing weights to 4-bit halves memory bandwidth, swapping to a smaller checkpoint reduces compute by an order of magnitude, applying a covert fine-tune steers outputs, and post-editing tokens alters answers while reporting an honest HTTP header. Related questions about verifying neural network execution also motivate broader AI compute-governance discussions~\cite{shavit2023chinchilla,sastry2024computing,kokotajlo2025ai2027}, although those proposals primarily address training-run monitoring or macro-level compute tracking rather than per-request inference auditing.
+Open-weight large language models such as Qwen2.5~\cite{yang2024qwen25} and SmolLM2~\cite{allal2025smollm2} are widely served through multi-provider API routers and third-party inference endpoints. An untrusted provider faces direct economic incentives to cheat: quantizing weights to 4-bit halves memory bandwidth, swapping to a smaller checkpoint reduces compute by an order of magnitude, covert fine-tuning alters behavior, and truncating or post-editing completions saves decode cost while returning an honest HTTP header. Related questions about verifying neural network execution also motivate broader AI compute-governance discussions~\cite{shavit2023chinchilla,sastry2024computing,kokotajlo2025ai2027}, although those proposals primarily address training-run monitoring or macro-level hardware tracking.
 
 Existing inference verification approaches span three regimes:
 \begin{itemize}[leftmargin=*,itemsep=2pt]
   \item \textbf{Zero-knowledge ML (zkML).} Systems such as \textsc{zkLLM}~\cite{sun2024zkllm} and \textsc{DeepProve}~\cite{gailly2026deepprove} target \emph{private} weights and commit to billions of parameters with polynomial commitment schemes, introducing heavy proving latency and memory overhead.
-  \item \textbf{Floating-point activation hashing.} Systems such as \textsc{TOPLOC}~\cite{ong2025toploc} hash activations from unmodified \texttt{BF16} engines, relying on floating-point tolerance windows to accommodate non-associative hardware rounding across batch sizes and kernels.
-  \item \textbf{Hardware enclaves (TEEs).} Confidential computing GPUs rely on silicon vendor attestation and specific datacenter SKUs, verifying an attested binary rather than offering open arithmetic verification of the model outputs.
+  \item \textbf{Floating-point activation hashing.} Systems such as \textsc{TOPLOC}~\cite{ong2025toploc} hash activations from unmodified \texttt{BF16} engines, relying on tolerance windows to absorb non-associative hardware rounding across batch sizes and kernels.
+  \item \textbf{Hardware enclaves (TEEs).} Confidential computing GPUs rely on silicon vendor attestation and specific datacenter SKUs, verifying an attested binary rather than open arithmetic execution of the model outputs.
 \end{itemize}
 
-\paragraph{Central Insight.} For open-weight models, every parameter is public. Rather than forcing an untrusted provider to run expensive cryptographic proving or tolerating floating-point drift, we make serving \emph{associative and bit-exact} in integer arithmetic. Autoregressive KV-cache decode then produces 0-bit identical \texttt{int32} logits to a single parallel causal-prefill pass over $\mathrm{seq} = p \,\|\, g_{:-1}$. An auditor holding the public weights simply replays a random fraction $r$ of completed turns in one parallel pass.
-
-Equally important, building and benchmarking an experimental public-weight Sumcheck/LogUp prototype (\texttt{TS01}) on the same NVIDIA L4 reveals a sharp systems lesson: on short turns ($S \approx 52\text{--}64$), single-turn GPU verification still needs all 7B weights on GPU and takes 227.3\,ms (plus 983.6\,ms of provider proving), whereas exact single-pass prefill replay takes 202.8\,ms at $S=64$ (219.3\,ms at $S=52$), requires zero provider proving work, and achieves zero soundness error across weights, scales, biases, normalization gains, positional encodings, and output tokens.
+\paragraph{Central Systems Insight.} For open-weight models, every parameter is public. Making serving \emph{associative and bit-exact} in exact integer arithmetic causes autoregressive CUDA-Graph decode ($B=1\dots32$), single-pass causal-prefill replay, pure-integer CPU execution, and distinct GPU microarchitectures to produce 0-bit identical \texttt{int32} logits. An independent auditor holding public weights, the client's prompt text, canonical tokenizer, and sampling parameters checks any random fraction $r$ of completed turns in one parallel pass with zero soundness error and zero provider proving work. Alongside production replay, building and adversarially hardening a composed cryptographic reference protocol (\texttt{TS02}) establishes a concrete, inspectable end-to-end blueprint on a small 2-layer Transformer verified natively in Rust and in browser WebAssembly.
 
 \paragraph{Contributions.}
 \begin{enumerate}[leftmargin=*,itemsep=2pt]
-  \item \textbf{Associative Exact-INT8 Engine (\texttt{tokenscope/quant\_engine.py}).} A deterministic Qwen2.5 engine with full parameter digest coverage, four canonical 65{,}536-entry LUTs, fused \texttt{\_\_dp4a} GEMV matching padded \texttt{torch.\_int\_mm} to 0 bits, 0-bit KV-cache versus prefill equivalence, and exact integer seeded $T>0$ + $\mathrm{top\_p}$ sampling.
-  \item \textbf{Zero-Soundness-Error Deterministic Replay Auditor (\texttt{tokenscope/replay\_auditor.py}).} Single-pass prefill auditing verified across 8/8 live provider attacks on NVIDIA L4, including a real \texttt{Qwen2.5-0.5B} swap, a real 1-step PyTorch SGD rank-4 LoRA update, bias and \texttt{RMSNorm} tampering, and seeded non-greedy forgery.
-  \item \textbf{Archived Multi-Run L4 Evaluation (\texttt{vectors/benchmarks\_l4.json}).} Real \texttt{Salesforce/wikitext-2-raw-v1} perplexity up to 1{,}024 tokens, real \texttt{BF16} non-associativity drift (0.40625 $L_\infty$), measured \texttt{BF16} serving throughput baselines ($B=1, 8$), replay scaling ($S=64\dots 1024$), and closed-form auditor GPU overhead.
-  \item \textbf{Experimental \texttt{TS01} Prototype, Confirmed Forgery, and Crossover Analysis.} Warmed-up 5-run \texttt{TS01} timings on L4, a zero-dependency hardened pure-Rust parser (\texttt{crates/tokenscope-core}, 5/5 tests passing), an explicitly documented all-zero forgery test showing why uncomposed \texttt{TS01} is unfinished, and the batching crossover required for future GKR (\texttt{TS02}) to beat replay.
+  \item \textbf{Fused CUDA-Graph Exact-INT8 Engine (\texttt{tokenscope/quant\_engine.py}, \texttt{cuda\_exact\_ops.py}).} Nine fused NVRTC/CuPy integer kernels verified 0-bit identical to pure-integer \texttt{cpu\_reference.py}, reusable per-batch CUDA Graphs, 14-bit Flash-style $O(S)$ integer attention up to $S=8{,}192$, 40-digit \texttt{Decimal} canonical LUTs, canonical CPU IEEE-754 \texttt{float64} weight quantization, and offline SmoothQuant folding~\cite{xiao2023smoothquant}. Achieves 114.0--1{,}777.0\,tok/s (1.5B) and 31.6--340.5\,tok/s (7B) offline batched on L4 with 0-bit batch and cross-GPU parity (Ada L4 \texttt{SM 8.9} == Turing T4 \texttt{SM 7.5}).
+  \item \textbf{Live Single-Sequence \texttt{vLLM 0.35.0} Adapter \& Replay Server (\texttt{vllm\_plugin.py}, \texttt{server.py}, \texttt{replay\_auditor.py}).} Registers \texttt{TokenScopeVllmQwen2ForCausalLM} via \texttt{vllm.ModelRegistry.register\_model} with zero vLLM patches (\texttt{max\_num\_seqs=1}, \texttt{enforce\_eager=True}, \texttt{dtype="float32"}, greedy \texttt{temperature=0.0}, raw weights), serving at 103.89\,tok/s output and matching standalone replay on 64/64 generated tokens, plus EOS/truncation enforcement in \texttt{replay\_auditor.py}.
+  \item \textbf{Full-Corpus Quality \& Multi-Prompt Red-Team Evaluation.} Full 297{,}984-token WikiText-2 test perplexity (+3.26\% on 1.5B, +3.65\% on 7B), 500-question MMLU (351/500 = 70.2\% vs.\ 360/500 = 72.0\% \texttt{BF16}), and a 3-prompt $\times$ 8-attack \texttt{v0.2.0} red-team suite catching 21/21 output-altering trials while transparently documenting an output-invisible single-LSB weight edit.
+  \item \textbf{Composed \texttt{TS02} Reference Protocol \& Rust/WASM Verifier (\texttt{ts02\_*.py}, \texttt{crates/tokenscope-core}).} Composed $\mathbb{F}_{p^2}$ + rate-$1/8$ Ligero SHA-256 Merkle PCS~\cite{ames2017ligero,bensasson2020proximity} (fixed $t=128$ queries, $\ge 106$ provable unique-decoding bits) + 3 Sound 2-Phase LogUp-PIOPs with bounded limbs (including \texttt{score} and \texttt{max\_s}), unique tie-breaking, and pinned digest verification in 21.7\,ms native Rust and 33.6\,ms 243\,KB browser WASM on a 2-layer $D=16, V=32, S=4$ reference Transformer.
 \end{enumerate}
 
-\section{Threat Model and Exact Security Scope}
+\section{Threat Model, Preconditions, and Limitations}
 
-An untrusted provider $\mathcal{P}$ advertises serving a public model $M$ identified by its complete parameter digest $H(M)$. An auditor $\mathcal{V}$ holds $M$, sends prompts $p$ (plus optional sampling parameters $(T, \mathrm{top\_p}, \sigma)$), receives completions $g$, and audits a random fraction $r$ of completed turns post-hoc. A bounded adversary $\mathcal{P}^*$ may spoof headers and alter any subset of weights, scale factors, biases, \texttt{RMSNorm} gains, positional encodings, sampling logic, or returned tokens.
+An untrusted provider $\mathcal{P}$ advertises serving a public model $M$ identified by its complete parameter digest $H(M)$. An independent auditor $\mathcal{V}$ holds $M$, the client's raw prompt text, canonical tokenizer, chat template, and requested sampling parameters $(T, \mathrm{top\_p}, \sigma, L_{\max}, \mathrm{eos})$ (replay mode), or receives a self-contained \texttt{TS02B} bundle containing public parameters and proof (cryptographic mode), and audits a random fraction $r$ of completed turns post-hoc. A bounded adversary $\mathcal{P}^*$ may spoof headers and modify weights, scale factors, biases, \texttt{RMSNorm} gains, positional encodings, sampling logic, termination metadata, or returned tokens.
 
 \begin{proposition}[Deterministic Replay Soundness and Spot-Audit Detection]
-Let $F_M(p; T, \mathrm{top\_p}, \sigma)$ denote the deterministic exact-\texttt{INT8} execution of public model $M$. On any audited turn $(p, g)$:
+Assume an independent auditor holds public model $M$, the client's raw prompt text, canonical tokenizer, chat template, and requested sampling parameters $(T, \mathrm{top\_p}, \sigma, L_{\max}, \mathrm{eos})$, and re-tokenizes the prompt locally. Let $F_M(p; T, \mathrm{top\_p}, \sigma)$ denote deterministic exact-\texttt{INT8} execution of $M$. On any audited turn $(p, g)$:
 \begin{enumerate}[leftmargin=*,itemsep=1pt]
-  \item \textbf{Completeness:} If $\mathcal{P}$ runs $F_M$ honestly (using KV-cache decode), single-pass prefill replay outputs $F_M(p) = g$ with probability $1$ (0-bit difference).
-  \item \textbf{Zero-error soundness:} For any $g \neq F_M(p; T, \mathrm{top\_p}, \sigma)$, single-pass replay rejects with probability $1$ (soundness error $\varepsilon = 0$), regardless of whether $\mathcal{P}^*$ altered weights, biases, normalization gains, or output tokens.
-  \item \textbf{Spot-audit detection:} If $\mathcal{P}^*$ produces an output-altering cheat on $n$ turns and $\mathcal{V}$ independently audits each completed turn with probability $r \in (0,1]$, $\mathcal{V}$ catches $\mathcal{P}^*$ with probability $1 - (1 - r)^n$ ($>99\%$ within $n = 459$ turns at $r = 1\%$).
+  \item \textbf{Cross-batch \& cross-GPU completeness:} Honest KV-cache decode ($B=1\dots32$ on standalone \texttt{ExactInt8QwenModel} across L4 and T4; or $B=1$ greedy via \texttt{vLLM 0.35.0}) matches single-pass causal-prefill replay with probability $1$.
+  \item \textbf{Zero-error soundness:} For any $g \neq F_M(p; T, \mathrm{top\_p}, \sigma)$ or invalid EOS/truncation claim (when $L_{\max}$ and $\mathrm{eos}$ are supplied), single-pass replay rejects with probability $1$ ($\varepsilon = 0$).
+  \item \textbf{Spot-audit detection:} Across $n$ output-altering cheating turns audited independently with probability $r \in (0,1]$, detection probability is $1 - (1 - r)^n$ ($>99\%$ within $n = 459$ turns at $r = 1\%$).
 \end{enumerate}
 \end{proposition}
 
-\paragraph{Explicit Scope Boundaries.}
+\paragraph{Explicit Limitations.}
 \begin{itemize}[leftmargin=*,itemsep=2pt]
-  \item \textbf{Output-invisible edits and truncation.} Replay checks every returned token $g$; an adversarial modification that happens to leave every argmax/sampled token identical on a given prompt produces the identical output string. Callers enforcing non-truncation should additionally check whether generation terminated at EOS or the requested token limit. All tests to date ran provider and auditor in one process on one NVIDIA L4; cross-machine completeness remains untested.
-  \item \textbf{Hardware metering boundary.} Proving that returned tokens came from exact public weights does not bound whether a chip owner simultaneously runs separate training jobs on spare GPUs or idle cycles~\cite{shavit2023chinchilla,sastry2024computing}.
-  \item \textbf{Experimental \texttt{TS01} boundary.} Our \texttt{TS01} Sumcheck/LogUp implementation (\texttt{prover.py}, \texttt{verifier.py}, \texttt{crates/tokenscope-core}) is \emph{uncomposed and not sound against a custom malicious prover} (Section~\ref{sec:ts01}). Deterministic replay is the sound mechanism today.
+  \item \textbf{TokenScope-engine providers only:} Bit-exact replay auditing applies only to providers running TokenScope's integer engine. Stock \texttt{BF16} vLLM/SGLang providers are non-associative across batch sizes and cannot be replay-verified at 0 bits.
+  \item \textbf{Unaudited turns and privacy:} Spot-checking audits a random fraction $r$; unaudited turns pass unless deterred economically, and replay auditing reveals prompts and completions to the auditor (no privacy). The built-in \texttt{POST /v1/audit/replay} route on \texttt{server.py} is strictly a local self-test/debug path.
+  \item \textbf{Output-invisible edits:} Token-only replay catches any tamper that flips at least one sampled token or violates EOS/length rules. Microscopic weight edits that alter logits without flipping any sampled token on audited turns (e.g., our single-LSB \texttt{L17} edit) go undetected by token-only replay and require cryptographic weight proofs (\texttt{TS02}) or logit-hash commitments.
+  \item \textbf{Hardware metering boundary:} Certifying that returned tokens came from exact public weights does not bound separate workloads executed on spare GPUs or idle cycles~\cite{shavit2023chinchilla,sastry2024computing}.
+  \item \textbf{TS02 small-model scope:} \texttt{TS02} currently runs on a 2-layer synthetic Transformer ($D=16, D_{\mathrm{ffn}}=32, H=2, H_{\mathrm{kv}}=1, V=32, S=4$) with power-of-two $S \in [2, 1024]$ and unclamped LUT-domain traces; because the \texttt{TS02B} bundle ships all public weights, verifier cost is linear in parameter count. Pre-committed weight PCS and GPU-accelerated 7B \texttt{TS02} proving remain future work.
 \end{itemize}
 
-\section{Associative Exact-INT8 Engine}
+\section{Associative Exact-INT8 Engine (\texttt{TS02})}
 
-\subsection{Fixed-Point Linear Layer and Full Parameter Digest}
-Residual activations reside in signed \texttt{Q14} \texttt{int32} ($Q_{\mathrm{scale}} = 2^{14} = 16{,}384$). For input $X \in \mathbb{Z}^{M \times K}$, offline per-channel quantized weights $W \in [-127, 127]^{N \times K}$, public \texttt{Q22} multiplier $m_W \in \mathbb{Z}_{>0}^N$, and optional \texttt{Q14} bias $b \in \mathbb{Z}^N$:
+\subsection{Fixed-Point Linear Layer, Canonical CPU-\texttt{f64} Quantization, and SmoothQuant}
+Residual activations reside in signed \texttt{Q14} \texttt{int32} ($Q_{\mathrm{scale}} = 2^{14} = 16{,}384$). For input $X \in \mathbb{Z}^{M \times K}$, offline per-channel weights $W \in [-127, 127]^{N \times K}$, public \texttt{Q22} multiplier $m_W \in \mathbb{Z}_{>0}^N$, and optional \texttt{Q14} bias $b \in \mathbb{Z}^N$:
 \begin{align}
   s_X[i] &= \max\!\left(1,\, \left\lfloor\frac{\max_k |X[i,k]| + 126}{127}\right\rfloor\right), \\
   \hat{X}[i,k] &= \mathrm{clamp}\!\left(\mathrm{trunc\_div}\!\left(X[i,k] \pm \lfloor s_X[i]/2 \rfloor,\, s_X[i]\right), -127, 127\right), \\
   A[i,j] &= \sum_{k=0}^{K-1} \mathrm{int32}(\hat{X}[i,k]) \cdot \mathrm{int32}(W[j,k]), \\
   Y[i,j] &= \mathrm{int32}\!\left(\left(\mathrm{int64}(A[i,j]) \cdot s_X[i] \cdot m_W[j] + 2^{21}\right) \gg 22\right) + b[j].
 \end{align}
-For all transformer widths $K \le 131{,}072$, $K \cdot 127^2 \le 2.114 \times 10^9 < 2^{31}-1$, so $A[i,j]$ never overflows \texttt{int32} and is strictly invariant to batch size, tiling, and reduction order. On prefill ($M>8$), TokenScope dispatches padded \texttt{torch.\_int\_mm}; on non-traced decode ($M \le 8$, $K \equiv 0 \pmod 4$), a warp-parallel \texttt{\_\_dp4a} CUDA kernel computes the identical \texttt{Y[i,j]} with 0-bit difference.
+For all transformer widths $K \le 131{,}072$, $K \cdot 127^2 \le 2.114 \times 10^9 < 2^{31}-1$, so $A[i,j]$ never overflows \texttt{int32} and is strictly invariant to batch size, kernel tiling, and GPU architecture. Executing \texttt{quantize\_weight\_per\_channel} in canonical CPU IEEE-754 \texttt{float64} eliminates CUDA \texttt{float32} reciprocal rounding differences ($\sim 0.005\%$ of half-integer weight ties), yielding 0 weight differences across CPU, NVIDIA L4 (\texttt{SM 8.9}), NVIDIA T4 (\texttt{SM 7.5}), and \texttt{vLLM}.
 
-To prevent unchecked-parameter attacks, \texttt{model\_digest} hashes every runtime parameter in a single running SHA-256 stream: architecture metadata, all four LUTs, \texttt{cos\_q14}, \texttt{sin\_q14}, \texttt{embed\_q14}, every layer's \texttt{in\_ln\_gamma}, \texttt{post\_ln\_gamma}, weight matrix, \texttt{Q22} scale vector, bias presence byte and bias vector, \texttt{final\_ln\_gamma}, \texttt{lm\_head\_w}, and \texttt{lm\_head\_mw}.
+Offline SmoothQuant~\cite{xiao2023smoothquant} (\texttt{tokenscope/smoothquant.py}, exposed via \texttt{tokenscope-verify-gpu --smoothquant}) migrates activation outliers into adjacent weights across \texttt{in\_norm}$\to$\texttt{qkv}, \texttt{post\_norm}$\to$\texttt{gate/up}, \texttt{up}$\to$\texttt{down}, and \texttt{final\_norm}$\to$\texttt{lm\_head} with zero runtime overhead, committing the folded integer weights directly into \texttt{model\_digest}.
 
-\subsection{Canonical 65{,}536-Entry Lookup Tables}
-All nonlinearities evaluate against four deterministic 65{,}536-entry \texttt{int32} tables rounded with IEEE-754 \texttt{round\_ties\_even} (Table~\ref{tab:luts}). For \texttt{RMSNorm}, an even-exponent normalization kernel (\texttt{\_\_clzll}) maps mean-square values across 18 orders of magnitude into \texttt{inv\_rms\_q14}. Both CUDA/Python and pure Rust reproduce identical SHA-256 digests bit-for-bit. (For strict portability across different \texttt{libm} implementations of $\exp$, production verifiers should load serialized table bytes checked against these digests.)
+\subsection{14-Bit Flash-Style $O(S)$ Integer Attention and Fused CUDA Graphs}
+To eliminate both 7-bit softmax underflow and $O(S^2)$ HBM allocation, \texttt{fused\_exact\_flash\_attn} (and 4-query tiled \texttt{fused\_exact\_flash\_attn\_q4}) streams causal keys and values in $O(1)$ shared memory per query:
+\begin{align}
+  t_1 &= (\mathrm{qk}_{i32} \cdot s_q \cdot s_k) \gg 16, \quad \mathrm{score} = (t_1 \cdot \mathrm{inv\_sqrt\_hd}_{q14}) \gg 14, \\
+  w_k &= \mathrm{exp\_q14}[\mathrm{clamp}(\max_{j \le q}\mathrm{score}_j - \mathrm{score}_k,\, 0,\, 65535)], \\
+  \mathrm{out} &= \mathrm{round\_half\_away}\!\left(\frac{\sum_{k \le q} w_k \cdot v_k}{\max(1, \sum_{k \le q} w_k)}\right).
+\end{align}
+Nine fused NVRTC/CuPy \texttt{\_\_global\_\_} kernels in \texttt{tokenscope/cuda\_exact\_ops.py} (\texttt{fused\_rmsnorm\_quant\_i8}, \texttt{fused\_quant\_act\_i8}, \texttt{fused\_dp4a\_vec4\_linear\_q14}, \texttt{fused\_q22\_bias\_epilogue}, \texttt{fused\_qkv\_rope\_kvcache}, \texttt{fused\_exact\_flash\_attn}, \texttt{fused\_exact\_flash\_attn\_q4}, \texttt{fused\_swiglu\_quant\_i8}, and \texttt{embed\_lookup\_q14}) match the pure-integer NumPy CPU reference (\texttt{cpu\_reference.py}) to 0 bits on both prefill and decode (\texttt{vectors/v02\_redteam\_and\_parity\_l4.json}) and are captured inside reusable per-batch CUDA Graphs (preserving KV slot 0 around warmup and syncing across streams).
+
+\subsection{Decimal Canonical LUTs and Seeded Nucleus Sampling}
+All four 65{,}536-entry \texttt{int32} LUTs and RoPE tables are generated in 40-digit Python \texttt{Decimal} (\texttt{ROUND\_HALF\_EVEN}) with zero \texttt{libm} dependency, bundled as \texttt{canonical\_luts\_ts02.zlib} (188.8\,KB), and checked against pinned SHA-256 digests in both Python and Rust (Table~\ref{tab:luts}). Non-greedy sampling widens logits to \texttt{int64} before differencing, applies \texttt{exp\_q14} and exact integer nucleus filtering, and draws deterministic \texttt{SHA-256} counter randomness.
 
 \begin{table}[t]
 \centering
-\caption{Canonical 65{,}536-entry lookup tables matching \texttt{quant\_engine.py:146--158} and \texttt{ts01.rs:27--39} ($u \in [0, 65535]$).}
+\caption{Canonical 40-digit \texttt{Decimal} 65{,}536-entry lookup tables verified against pinned SHA-256 in Python and Rust ($u \in [0, 65535]$).}
 \label{tab:luts}
 \scriptsize
 \setlength{\tabcolsep}{3pt}
 \begin{tabular}{@{}lll@{}}
 \toprule
-Table & Exact Code Formula & Frozen SHA-256 Prefix \\
+Table & Exact Formula & Pinned SHA-256 Prefix \\
 \midrule
-\texttt{inv\_rms\_q14} & $\mathrm{clamp}(\mathrm{rint}(16384 / \sqrt{\max(u,1)/16384}), 1, 2^{20}\!-\!1)$ & \texttt{7e0edc9b787f5c95...} \\
-\texttt{silu\_q9}      & $\mathrm{rint}(512 x/(1+e^{-\mathrm{clamp}(x,-40,40)})),\, x\!=\!(u\!-\!32768)/512$ & \texttt{a348deee58c8e70f...} \\
-\texttt{exp\_q14}      & $\mathrm{clamp}(\mathrm{rint}(16384 \, e^{-u/4096}), 0, 16384)$ & \texttt{9fbfa4dd3f99381e...} \\
-\texttt{id\_u16}       & $u$ & \texttt{4a35a59aabf394ad...} \\
+\texttt{inv\_rms\_q14} & $\mathrm{clamp}(\mathrm{rint}(16384 / \sqrt{\max(u,1)/16384}), 1, 2^{20}\!-\!1)$ & \texttt{7e0edc9b...785f1c44} \\
+\texttt{silu\_q9}      & $\mathrm{rint}(512 x/(1+e^{-\mathrm{clamp}(x,-40,40)})),\, x\!=\!(u\!-\!32768)/512$ & \texttt{a348deee...88463460} \\
+\texttt{exp\_q14}      & $\mathrm{clamp}(\mathrm{rint}(16384 \, e^{-u/4096}), 0, 16384)$ & \texttt{9fbfa4dd...f7f89475} \\
+\texttt{id\_u16}       & $u$ & \texttt{4a35a59a...209532a7} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\subsection{Deterministic $T>0$ and Nucleus (\texttt{top\_p}) Sampling}
-When $T=0$, \texttt{sample\_deterministic\_i32} takes exact \texttt{argmax} (lowest token ID breaks ties). When $T>0$ (\texttt{temp\_q10} $> 0$) and $\mathrm{top\_p} \in (0, 1]$ (\texttt{top\_p\_q14} $\in (0, 16384]$), the sampler maps shifted logits through \texttt{exp\_q14}, optionally filters via stable descending sort to the smallest prefix reaching $\lceil \mathrm{total} \cdot \mathrm{top\_p\_q14} / 16384 \rceil$, hashes $\mathrm{SHA256}(\texttt{"TS01-SAMPLE:"} \,\|\, \sigma \,\|\, \mathrm{u32\_le}(\mathrm{step}))$, and selects the token via exact integer cumulative-sum search. Both provider and auditor reproduce identical non-greedy token trajectories with 0-bit drift.
+\section{Composed \texttt{TS02} Reference Protocol}
+\label{sec:ts02}
 
-\section{Experimental \texttt{TS01} Sumcheck Prototype and Systems Crossover}
-\label{sec:ts01}
-
-Alongside deterministic replay, TokenScope includes an experimental interactive-proof prototype (\texttt{TS01}) over $\mathbb{F}_{2^{61}-1}$ compiled with a single running SHA-256 Fiat--Shamir transcript~\cite{fiat1986prove} (\texttt{TOKENSCOPE-TS01-M61}), combining 281 degree-2 Sumchecks~\cite{lund1992algebraic,thaler2022proofs}, GPU-native multilinear \texttt{eq} construction (\texttt{build\_eq\_gpu}), 197 public weight openings, 197 Scale-Bind limb identities, and four global Hab\"ock LogUp arguments~\cite{habock2022multivariate} with a zero-dependency pure-Rust parser and transcript checker (\texttt{crates/tokenscope-core}).
-
-\paragraph{Confirmed Uncomposed Soundness Gaps.} Through adversarial review and automated testing, we explicitly document that \texttt{TS01} is \emph{not sound against a custom malicious prover} today:
-\begin{enumerate}[leftmargin=*,itemsep=1pt]
-  \item \textbf{All-zero forgery (\texttt{known\_all\_zero\_forgery\_accepted = true}):} Because sub-proofs are not yet wired backward through GKR~\cite{goldwasser2015delegating,papini2023improving} (\texttt{claimed\_eval} to \texttt{num\_eval}, \texttt{q\_eval} to next-layer inputs, \texttt{logits\_eval} to \texttt{lm\_head}, and LogUp \texttt{lhs} to activations), a forged proof with all-zero activations, zero Sumcheck rounds, valid public $f_v$ openings, and empty LogUps passes both the GPU verifier (\texttt{benchmarks\_l4.json}) and the Rust transcript checker (\texttt{test\_known\_ts01\_uncomposed\_all\_zero\_forgery}).
-  \item \textbf{Missing token binding and non-weight checks:} \texttt{TS01} does not yet bind $\mathrm{logits}[g, \mathrm{gen}[g]] = \mathrm{claimed\_max}[g]$ or constrain biases, \texttt{RMSNorm} gains, and \texttt{RoPE} inside the proof.
-  \item \textbf{Field size and challenge ordering:} A 61-bit prime requires quadratic extension challenges ($\mathbb{F}_{p^2}$) against Fiat--Shamir grinding, and \texttt{range\_u16} challenges must be squeezed after absorbing multiplicities.
-\end{enumerate}
-
-\paragraph{Short-Context Replay vs.\ Long-Context / Batched Sumcheck.} On \texttt{Qwen2.5-7B} (NVIDIA L4, 5-run medians) at $S=52$, single-turn experimental \texttt{TS01} requires 983.6\,ms of provider proving plus 227.3\,ms of GPU verification while still holding all 7B weights on the verifier GPU. Single-pass deterministic replay on the same GPU takes 202.8\,ms at $S=64$ (219.3\,ms at $S=52$), requires \emph{zero} provider proving work, and achieves \emph{zero} soundness error across every parameter. On short contexts ($S \approx 52\text{--}64$), deterministic replay therefore beats single-turn public-weight Sumcheck. At long contexts ($S=1{,}024$, where unoptimized replay reaches 3{,}996.8\,ms) or when \emph{batch-amortizing} one weight opening across many turns ($B_{\mathrm{audit}} \gg 1$), full composed GKR (\texttt{TS02}) becomes advantageous because the 197 weight folds do not scale with $S$ or $B_{\mathrm{audit}}$.
+While legacy \texttt{TS01} left sub-proofs uncomposed (rejected by default by \texttt{tokenscope-verify} and documented in \texttt{test\_known\_ts01\_uncomposed\_all\_zero\_forgery}), \texttt{TS02} (\texttt{tokenscope/ts02\_*.py}, \texttt{crates/tokenscope-core/src/ts02.rs}) composes all algebraic constraints on a small-model reference Transformer:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Quadratic Extension Field $\mathbb{F}_{p^2}$ \& Radix-2 NTT.} Because $p = 2^{61}-1 \equiv 3 \pmod 4$, $\mathbb{F}_{p^2} = \mathbb{F}_p[u]/(u^2+1)$ has $|\mathbb{F}_{p^2}| \approx 2^{122}$ ($\approx 122$-bit field size) and multiplicative order $2^{62}(2^{60}-1)$, enabling exact Radix-2 NTT up to $2^{62}$. Non-canonical elements ($\ge p$) are rejected everywhere in Python and Rust.
+  \item \textbf{Transparent Ligero SHA-256 Merkle PCS~\cite{ames2017ligero,bensasson2020proximity}.} Encodes witness arenas via a Ligero-style~\cite{ames2017ligero} rate-$\rho = 1/8$ Reed--Solomon NTT (\texttt{RS\_BLOWUP = 8}), reduces all $K$ multilinear claims to one evaluation via degree-2 Sumcheck~\cite{lund1992algebraic,thaler2022proofs}, verifies $m \cdot n = \text{expected\_arena\_total}$ and \texttt{w\_prox}/\texttt{w\_eval} lengths before allocating, enforces Merkle path depth, and checks proximity and evaluation across a fixed protocol constant of \textbf{$t = 128$ column queries} absorbed into the Fiat--Shamir~\cite{fiat1986prove} transcript. Under the BCIKS20~\cite{bensasson2020proximity} unique-decoding proximity-gap bound ($\delta = (1-\rho)/2 = 7/16$), each query rejects with probability $\ge 7/16$, giving $-128 \log_2(9/16) = 106.25$ \textbf{provable bits ($\ge 106$ bits)}; under the BCIKS20 Johnson bound ($\delta_J = 1 - \sqrt{\rho} \approx 0.646$), the query error is $2^{-192}$ and soundness is field-limited ($\approx 122$ bits minus $\log_2$ of degree and rounds).
+  \item \textbf{Sound 2-Phase LogUp-PIOP~\cite{habock2022multivariate,papini2023improving}.} Commits witness pools and multiplicities in \texttt{root\_main} before squeezing $(\alpha, \beta)$, commits inverses in \texttt{root\_inv} (explicitly rejecting zero denominators), and enforces $H_w \cdot \mathrm{denom} - 1 = 0$ and $H_t \cdot \mathrm{denom}_t - M = 0$ zerochecks.
+  \item \textbf{Adversarial Hardening.} Internal red-teaming and independent audit passes caught and sealed 8 concrete soundness and DoS vectors across Python and Rust: 2-limb range bounds on \texttt{h\_q12} ($[-2^{23}, 2^{23})$), \texttt{normed} ($[-2^{30}, 2^{30})$), attention \texttt{t1} ($[-2^{30}, 2^{30})$), and attention \texttt{score}/\texttt{max\_s} ($[-2^{30}, 2^{30})$); boolean sign bits $s_{\mathrm{neg}} \in \{0,1\}$ enforcing unique round-half-away-from-zero tie-breaking and $|H| \le 127 \cdot \mathrm{step}$; strict autoregression \texttt{seq\_tokens[prompt\_len + i] == gen\_tokens[i]}; power-of-two $S \in [2, 1024]$ enforcement; zero-allocation $O(\log H + \log S)$ closed-form causal mask MLE; checked \texttt{wasm32} arithmetic; and pinned expected \texttt{model\_digest} verification.
+\end{itemize}
 
 \section{Empirical Evaluation}
 
-All measurements ran on a single NVIDIA L4 GPU (24\,GB VRAM) and are archived in \texttt{vectors/benchmarks\_l4.json} and \texttt{vectors/golden\_v1.json}. Replay scaling and experimental \texttt{TS01} timings (including Rust CPU verification) are 5-run warmed-up medians; \texttt{BF16} and exact-\texttt{INT8} decode throughputs are 3-run warmed-up medians; attack checks are single runs.
+All GPU and CPU results are archived in \texttt{vectors/wave1\_l4\_results.json}, \texttt{vectors/wave1\_7b\_quality.json}, \texttt{vectors/wave2\_vllm\_l4.json}, \texttt{vectors/cross\_gpu\_parity.json}, \texttt{vectors/v02\_redteam\_and\_parity\_l4.json}, \texttt{vectors/ts02\_reference\_meta.json}, and \texttt{vectors/benchmarks\_l4.json}.
 
-\subsection{WikiText-2 Perplexity (First 1{,}025 Tokens) and \texttt{BF16} Flip Rate (640 Tokens)}
-Table~\ref{tab:ppl} reports perplexity evaluated on the first 1{,}025 tokens of \texttt{Salesforce/wikitext-2-raw-v1} (test split) at 128, 512, and 1{,}024 tokens. Exact-\texttt{INT8} adds +7.3\% perplexity on 7B (6.164 vs.\ 5.742) and +11.1\% on 1.5B (7.587 vs.\ 6.830, 0.9771 logit cosine) at 1{,}024 tokens, showing that 7-bit exact attention weights remain usable at 1{,}024-token context. Across 10 WikiText-2 prompts (640 generated tokens), \texttt{BF16} KV-cache decode versus \texttt{BF16} prefill produced \textbf{11/640 greedy token flips} (1.72\%, max $L_\infty = 4.61$) on 7B and \textbf{6/640 flips} (0.94\%, max $L_\infty = 0.69$) on 1.5B, whereas exact-\texttt{INT8} matched to 0 bits.
+\subsection{Full-Corpus Quality: WikiText-2 and MMLU}
+Table~\ref{tab:quality} reports full-split \texttt{Salesforce/wikitext-2-raw-v1} test perplexity (297{,}984 tokens across 291 non-overlapping 1{,}024-token windows) and 500-question MMLU on NVIDIA L4. SmoothQuant folding plus 14-bit Flash integer attention achieves \textbf{+3.26\%} (1.5B, digest \texttt{04999f20...}) and \textbf{+3.65\%} (7B, default SmoothQuant digest \texttt{a614453a...}) over \texttt{BF16} on the full WikiText-2 test split (compared to +11.08\% and +7.35\% for raw \texttt{v0.1} exact-\texttt{INT8} on a smaller $S=1{,}024$ subset in \texttt{benchmarks\_l4.json}). Under the \texttt{sq\_a0.70\_novo} ablation (full WT-2 test 8.637, +3.82\%), \texttt{Qwen2.5-7B} exact-\texttt{INT8} scores \textbf{351/500 (70.2\%, $\pm 4.0$\,pp 95\% CI)} on MMLU versus \textbf{360/500 (72.0\%, $\pm 3.9$\,pp)} for \texttt{BF16}.
 
 \begin{table}[t]
 \centering
-\caption{WikiText-2 perplexity (first 1{,}025 test tokens) and KV-cache vs.\ prefill parity across 10 prompts $\times$ 64 tokens (\texttt{vectors/benchmarks\_l4.json}).}
-\label{tab:ppl}
+\caption{Quality on NVIDIA L4 (\texttt{wave1\_l4\_results.json}, \texttt{wave1\_7b\_quality.json}, \texttt{benchmarks\_l4.json}).}
+\label{tab:quality}
 \scriptsize
 \setlength{\tabcolsep}{2.5pt}
-\begin{tabular}{@{}lcccc@{}}
+\begin{tabular}{@{}lccc@{}}
 \toprule
-Model (Vocab) & 128 tok & 512 tok & 1{,}024 tok & KV vs.\ Prefill \\
- & \texttt{BF16}/\texttt{INT8} & \texttt{BF16}/\texttt{INT8} & \texttt{BF16}/\texttt{INT8} & \texttt{BF16} (640t) / \texttt{INT8} \\
+Model \& Config & Full WT-2 (298k tok) & MMLU (500 Qs) & KV vs.\ Prefill \\
+ & \texttt{BF16} / \texttt{INT8+SQ} & \texttt{BF16} / \texttt{INT8} & \texttt{BF16} / \texttt{INT8} \\
 \midrule
-\texttt{Qwen2.5-1.5B} (151{,}936) & 10.47/11.57 & 8.86/9.60 & 6.83/7.59 & 6 flips / \textbf{0 bits} \\
-\texttt{Qwen2.5-7B} (152{,}064)   & 9.66/10.58  & 7.42/8.01 & 5.74/6.16 & 11 flips / \textbf{0 bits} \\
+\texttt{1.5B} SQ (\texttt{04999f20}) & 10.71 / \textbf{11.06} (+3.26\%) & --- & 6 flips / \textbf{0 bits} \\
+\texttt{7B} SQ (\texttt{a614453a})   & 8.32 / \textbf{8.62} (+3.65\%)   & --- & 11 flips / \textbf{0 bits} \\
+\texttt{7B} \texttt{sq\_a0.70\_novo} & 8.32 / \textbf{8.64} (+3.82\%)   & 360 / \textbf{351} (70.2\%) & \textbf{0 bits} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\subsection{Replay Scaling, Decode Throughput, and Auditor Overhead}
-Table~\ref{tab:scaling} reports 5-run warmed-up replay latency across $S \in \{64, 256, 512, 1024\}$ alongside 3-run median PyTorch \texttt{BF16} KV-cache decode throughput, our current single-sequence eager Python/CuPy exact-\texttt{INT8} decode throughput (5.10--5.15\,tok/s), and experimental \texttt{TS01} timings. For audit rate $r$, output length $L_{\mathrm{gen}}$, serving throughput $T_{\mathrm{serve}}$ (tok/s), and replay time $t_{\mathrm{replay}}(S)$, auditor GPU compute relative to serving fleet compute is
-\[
-  \mathrm{Overhead}_{\mathrm{auditor}} = r \cdot t_{\mathrm{replay}}(S) \cdot \frac{T_{\mathrm{serve}}}{L_{\mathrm{gen}}},
-\]
-while provider proving work is $0\%$ (the provider's real serving cost today is the launch-bound 5.1--5.2\,tok/s Python/CuPy decode loop until wrapped in C++/CUDA Graphs). For \texttt{Qwen2.5-7B} at $S=64$, $L_{\mathrm{gen}}=32$, and $r=1\%$, auditor compute is \textbf{0.11\%} against $B=1$ \texttt{BF16} serving (17.1\,tok/s), \textbf{0.81\%} against $B=8$ (127.1\,tok/s), and \textbf{3.17\%} against a 500\,tok/s engine.
+\subsection{Throughput, Long-Context Replay ($S=64\dots8{,}192$), Live \texttt{vLLM}, and Cross-GPU Parity}
+Table~\ref{tab:scaling} shows offline batched CUDA-Graph exact-\texttt{INT8} decode throughput (`generate\_batch`) against eager PyTorch \texttt{BF16} (`transformers`; not compiled vLLM/TensorRT-LLM), alongside single-pass replay latency across $S=64\dots8{,}192$. The shipped HTTP server (\texttt{server.py}) and vLLM adapter currently serve $B=1$ requests; $B=8\dots32$ figures reflect offline batched serving. Replay completes in 17.7\,ms (1.5B) and 42.9\,ms (7B) at $S=64$, rising to 231.3\,ms / 558.7\,ms at $S=1{,}024$ and 9.25\,s / 22.03\,s at $S=8{,}192$ with zero OOM.
 
 \begin{table*}[t]
 \centering
-\caption{L4 replay scaling (5-run median), decode throughput (3-run median), and experimental \texttt{TS01} timings (\texttt{vectors/benchmarks\_l4.json}).}
+\caption{NVIDIA L4 offline batched exact-\texttt{INT8} decode throughput (64 tok, 3-run medians, \texttt{wave1\_l4\_results.json}) vs.\ eager PyTorch \texttt{BF16} (1.5B: 64 tok in \texttt{v02\_redteam\_and\_parity\_l4.json}; 7B: 32 tok in \texttt{benchmarks\_l4.json}), and replay latency across $S=64\dots8{,}192$.}
 \label{tab:scaling}
 \footnotesize
-\begin{tabular}{@{}lrrrrrr@{}}
+\begin{tabular}{@{}lrrrrrrrr@{}}
 \toprule
-Model & Replay $S\!=\!64$ & Replay $S\!=\!256$ & Replay $S\!=\!512$ & Replay $S\!=\!1024$ & \texttt{INT8} ($B\!=\!1$) vs.\ \texttt{BF16} ($B\!=\!1$/$8$) & Exp.\ \texttt{TS01} Prove / Ver.\ ($S\!=\!52$) \\
+Model (Digest) & Exact-\texttt{INT8} $B\!=\!1$ & $B\!=\!8$ & $B\!=\!16$ / $32$ & Eager \texttt{BF16} $B\!=\!1$/$8$ & Replay $S\!=\!64$ & $S\!=\!512$ & $S\!=\!1024$ & $S\!=\!8192$ \\
 \midrule
-\texttt{Qwen2.5-1.5B} & 204.1 $\pm$ 3.2\,ms & 214.3 $\pm$ 1.7\,ms & 436.5 $\pm$ 2.0\,ms & 1{,}677.4 $\pm$ 0.4\,ms & 5.1 vs.\ 31.6 / 240.8\,tok/s & 890.2 / 161.2\,ms (7.33\,ms Rust) \\
-\texttt{Qwen2.5-7B}   & 202.8 $\pm$ 1.1\,ms & 399.1 $\pm$ 3.2\,ms & 1{,}287.6 $\pm$ 0.9\,ms & 3{,}996.8 $\pm$ 8.0\,ms & 5.2 vs.\ 17.1 / 127.1\,tok/s & 983.6 / 227.3\,ms (721.8\,KB) \\
+\texttt{1.5B} (\texttt{04999f20}) & \textbf{114.0\,tok/s} & \textbf{714.7} & \textbf{1{,}112.2 / 1{,}777.0} & 30.0 / 234.2 & \textbf{17.7\,ms} & 78.0\,ms & 231.3\,ms & 9{,}253.6\,ms \\
+\texttt{7B} (\texttt{a614453a})   & \textbf{31.6\,tok/s}  & \textbf{209.5} & \textbf{340.5} / ---         & 17.1 / 127.1 & \textbf{42.9\,ms} & 214.5\,ms & 558.7\,ms & 22{,}031.9\,ms \\
 \bottomrule
 \end{tabular}
 \end{table*}
 
-\subsection{8-Attack Deterministic Replay Red-Team Suite}
-Table~\ref{tab:redteam} summarizes eight live provider attacks evaluated against \texttt{replay\_verify\_completion} on \texttt{Qwen2.5-1.5B} (plus honest, last-token, and \texttt{RMSNorm} checks on \texttt{Qwen2.5-7B}). All 8/8 attacks were caught across the tested runs (0 false positives across the honest turns tested on the same L4 GPU), including a real \texttt{Qwen2.5-0.5B-Instruct} swap, a real 1-step PyTorch SGD rank-4 LoRA update (max weight delta $9 \times 10^{-5}$, modifying only 1{,}777 of 1.5B quantized weights), bias and \texttt{RMSNorm} tampering, and seeded non-greedy sampling ($T=0.7$, $\mathrm{top\_p}=0.9$, confirmed distinct from greedy decode in \texttt{golden\_v1.json}).
+For audit rate $r$, output length $L_{\mathrm{gen}}$, serving throughput $T_{\mathrm{serve}}$, and replay time $t_{\mathrm{replay}}(S)$, auditor GPU overhead is $r \cdot t_{\mathrm{replay}}(S) \cdot T_{\mathrm{serve}} / L_{\mathrm{gen}}$ with 0\% provider proving cost: on \texttt{Qwen2.5-7B} at $S=64, L_{\mathrm{gen}}=32, r=1\%$, auditor compute is \textbf{0.04\%} at $B=1$, \textbf{0.28\%} at $B=8$, and \textbf{0.46\%} at $B=16$ (scaling proportionally with $t_{\mathrm{replay}}(S)$ at longer contexts).
 
-\begin{table}[t]
-\centering
-\caption{Deterministic replay red-team suite on \texttt{Qwen2.5-1.5B} (8/8 caught, single runs, \texttt{vectors/benchmarks\_l4.json}).}
-\label{tab:redteam}
-\scriptsize
-\setlength{\tabcolsep}{2.5pt}
-\begin{tabular}{@{}lll@{}}
-\toprule
-Attack & Modification & Replay Verdict \\
-\midrule
-1. Silent \texttt{INT4} & L5 \texttt{gate\_proj} 4-bit & \texttt{mismatch@0} (211.8\,ms) \\
-2. Real swap & Served \texttt{Qwen2.5-0.5B} & \texttt{mismatch@0} (210.9\,ms) \\
-3. 1-step SGD LoRA & Rank-4 L10 ($\max\Delta\!=\!9\mathrm{e}{-5}$) & \texttt{mismatch@0} (210.7\,ms) \\
-4. 1-bit tamper & L17 \texttt{down\_proj[0,0]+=1} & \texttt{mismatch@21} (211.2\,ms) \\
-5. Bias tamper & L5 \texttt{q\_proj\_b += 1000} & \texttt{mismatch@0} (210.3\,ms) \\
-6. \texttt{RMSNorm} tamper & \texttt{final\_ln\_gamma.zero\_()} & \texttt{mismatch@0} (212.4\,ms) \\
-7. Last-token edit & Honest $W$, edit pos 31 & \texttt{mismatch@31} (211.9\,ms) \\
-8. $T\!=\!0.7, \mathrm{top\_p}\!=\!0.9$ & Honest $W$, edit pos 23 & \texttt{mismatch@23} (222.9\,ms) \\
-\bottomrule
-\end{tabular}
-\end{table}
+\paragraph{Cross-GPU Parity (\texttt{cross\_gpu\_parity.json}) \& Live \texttt{vLLM 0.35.0} (\texttt{wave2\_vllm\_l4.json}).}
+Generating a 52-token transcript of \texttt{Qwen2.5-1.5B-Instruct} (raw weights, digest \texttt{56f95d1e6d815df9...}) on NVIDIA L4 (\texttt{SM 8.9}) and independently replaying on NVIDIA Tesla T4 (\texttt{SM 7.5}) produced 0-bit parity on \texttt{model\_digest}, all 7{,}900{,}672 \texttt{int32} logits (\texttt{logits\_sha256 = 2042ed98e358b4ad...}), and \texttt{B=1}/\texttt{B=8} CUDA-Graph decode. Inside live \texttt{vLLM 0.35.0}~\cite{kwon2023vllm}, out-of-tree \texttt{TokenScopeVllmQwen2ForCausalLM} (\texttt{max\_num\_seqs=1}, \texttt{enforce\_eager=True}, \texttt{dtype="float32"}, \texttt{generation\_config="vllm"}, greedy \texttt{temperature=0.0}, raw weights) served at 103.89\,tok/s output (0.62\,s total across two 32-token prompts) and matched standalone replay on 64/64 generated tokens (33.45--34.25\,ms replay).
 
-\subsection{Pure-Rust Parser and Live WebGPU Browser Demo}
-Our zero-dependency Rust crate (\texttt{crates/tokenscope-core}) passes 5/5 release unit tests: canonical LUT SHA-256 parity with CUDA/Python, strict parser rejection of non-canonical field elements ($\ge p$), duplicate JSON header keys, unbounded dimensions, invalid layer counts, and duplicate sparse indices, verification of archived L4 \texttt{TS01} transcripts in 7.33\,ms (5-run median), and explicit confirmation of the documented all-zero forgery. In the browser, \texttt{webgpu/} executes 30-layer \texttt{SmolLM2-135M} with live exact-\texttt{INT8} Freivalds~\cite{freivalds1979fast} checks (using Web Crypto randomness) over all 60 Q/V projections alongside a simulated \texttt{BF16} baseline and a synthetic WGSL Sumcheck kernel microbenchmark.
+\subsection{Multi-Prompt \texttt{v0.2.0} Red-Team Suite and Rust/WASM \texttt{TS02} Reference Verifier}
+We re-executed the 8-attack replay red-team suite on \texttt{v0.2.0} across 3 diverse prompts (24 attack trials, \texttt{vectors/v02\_redteam\_and\_parity\_l4.json}, calling \texttt{refresh\_stacked\_weights()} after every weight mutation so fused \texttt{qkv\_w}/\texttt{gate\_up\_w} tensors update):
+\begin{itemize}[leftmargin=*,itemsep=1pt]
+  \item \textbf{21/21 caught across all 7 output-altering attacks:} Silent \texttt{INT4} L5 (3/3), real \texttt{Qwen2.5-0.5B} swap (3/3), real 1-step PyTorch SGD rank-8 LoRA on L10 (3/3), \texttt{L5} bias edit (3/3), zeroed \texttt{final\_ln\_gamma} (3/3), last-token forgery (3/3), and seeded $T=0.7, \mathrm{top\_p}=0.9$ forgery (3/3).
+  \item \textbf{0/3 token-caught on output-invisible 1-bit edit:} Flipping 1 LSB in 1 weight out of 1.54B (\texttt{L17 down\_proj[0,0]}) produced no argmax change on any of the 3 prompts (max logit shift 40{,}700 Q14 on prompt 0, 0 on prompts 1--2), directly illustrating the token-only replay boundary.
+  \item \textbf{Live 7B \texttt{server.py} termination attacks (\texttt{wave1\_7b\_quality.json}):} Both \texttt{early\_truncation} (16 $<$ 32) and \texttt{claimed\_stop\_without\_eos} were rejected (39.8\,ms honest / 47.6\,ms seeded replay).
+\end{itemize}
 
-\section{Related Work and Limitations}
+For cryptographic \texttt{TS02}, \texttt{crates/tokenscope-core} compiles with zero external dependencies, zero \texttt{unsafe} in the verifier core (2 FFI \texttt{unsafe} blocks in \texttt{wasm.rs}), and zero warnings, passing \textbf{7/7} release tests (honest acceptance, digest pinning, 7 bundle-tamper cases, and 200-case parser fuzzing). On the self-contained 2-layer reference Transformer bundle ($D=16, D_{\mathrm{ffn}}=32, H=2, H_{\mathrm{kv}}=1, V=32, S=4$; \texttt{honest\_2layer\_ts02.ts02b}, 1{,}269.1\,KB = 12.9\,KB public weights + 1{,}256.2\,KB proof payload; 1{,}043 + 12 claims; $t=128$ queries; 33.9\,s Python CPU prover), native Rust verifies in \textbf{21.7\,ms} and compiled WebAssembly (\texttt{tokenscope\_core.wasm}, 243.1\,KB) verifies in \textbf{33.6\,ms} while rejecting 20/20 Python single-field/structural attacks (plus non-pow2 $S=5$) and 4/4 interactive browser tamper attacks alongside Panel 1's live WebGPU \texttt{SmolLM2-135M} Freivalds~\cite{freivalds1979fast} check.
 
-\paragraph{Related Work.} Interactive proofs for arithmetic circuits build on Sumcheck~\cite{lund1992algebraic}, GKR~\cite{goldwasser2015delegating}, Thaler~\cite{thaler2022proofs}, and Hab\"ock's LogUp~\cite{habock2022multivariate,papini2023improving}. In verifiable ML, \textsc{zkLLM}~\cite{sun2024zkllm} and \textsc{DeepProve}~\cite{gailly2026deepprove} target private-weight zkML with polynomial commitments, whereas \textsc{TOPLOC}~\cite{ong2025toploc} uses locality-sensitive hashing over unmodified \texttt{BF16} activations. SmoothQuant~\cite{xiao2023smoothquant} motivates channel balancing for \texttt{W8A8} serving, and \texttt{vLLM}~\cite{kwon2023vllm} provides PagedAttention serving infrastructure.
+\section{Related Work and Remaining Work}
 
-\paragraph{Limitations and Future Work.}
-\begin{enumerate}[leftmargin=*,itemsep=2pt]
-  \item \textbf{Decode kernel dispatch and live \texttt{vLLM} runtime.} Our fused \texttt{\_\_dp4a} kernel is 0-bit exact against \texttt{torch.\_int\_mm}, yet calling it inside an eager Python/CuPy loop is launch-bound at $M=1$. Wrapping it as a C++ \texttt{CUDAGraph}-compatible operator and wiring integer \texttt{RMSNorm}/\texttt{RoPE}/\texttt{PagedAttention} into a live \texttt{vLLM} runtime remain open engineering work (\texttt{tokenscope/vllm\_plugin.py} is currently a design sketch).
-  \item \textbf{Long-context replay cost.} Single-pass prefill scales quadratically in sequence length (4.0\,s at $S=1{,}024$ on 7B with our unoptimized batched attention kernel); FlashAttention-style exact integer tiling will reduce long-context replay latency.
-  \item \textbf{Composed batched GKR (\texttt{TS02}).} Achieving cryptographic verification faster than deterministic replay requires full backward GKR wiring, \texttt{gen\_tokens} logit binding, full parameter constraints, $\mathbb{F}_{p^2}$ challenges, and multi-turn batch amortization.
-\end{enumerate}
+Interactive proofs build on Sumcheck~\cite{lund1992algebraic}, GKR~\cite{goldwasser2015delegating}, Thaler~\cite{thaler2022proofs}, Ligero~\cite{ames2017ligero}, Reed--Solomon proximity gaps~\cite{bensasson2020proximity}, and Hab\"ock's LogUp~\cite{habock2022multivariate,papini2023improving}. In verifiable ML, \textsc{zkLLM}~\cite{sun2024zkllm} and \textsc{DeepProve}~\cite{gailly2026deepprove} target private-weight zkML, while \textsc{TOPLOC}~\cite{ong2025toploc} hashes floating-point \texttt{BF16} activations. SmoothQuant~\cite{xiao2023smoothquant} motivates channel balancing for \texttt{W8A8} serving, and \texttt{vLLM}~\cite{kwon2023vllm} provides serving infrastructure. Remaining frontiers include multi-sequence continuous batching with integer PagedAttention inside \texttt{vLLM}, pre-committed weight PCS and GPU-accelerated \texttt{TS02} proving at 7B scale, and hardware compute metering for off-ledger workload governance.
 
 \section{Conclusion}
 
-Associative exact-\texttt{INT8} serving turns post-hoc LLM inference auditing from a floating-point heuristic into a zero-soundness-error replay check. On an NVIDIA L4, TokenScope achieves 0-bit KV-cache versus prefill equivalence (eliminating 11/640 \texttt{BF16} greedy flips on 7B), 6.16 vs.\ 5.74 \texttt{BF16} perplexity (+7.3\%) on the first 1{,}025 WikiText-2 test tokens, 202.8\,ms single-pass replay at $S=64$ with 0\% provider proving cost, and 8/8 caught live attacks---while our experimental \texttt{TS01} benchmark shows why single-turn public-weight Sumcheck must advance to composed long-context or multi-turn batched GKR to beat deterministic replay.
+Associative exact-\texttt{INT8} execution with fused CUDA Graphs, 14-bit Flash integer attention, canonical CPU-\texttt{f64} quantization, and offline SmoothQuant makes verifiable LLM serving faster than eager PyTorch \texttt{BF16} and 0-bit deterministic across batch sizes, CPU reference, single-sequence \texttt{vLLM 0.35.0}, and distinct NVIDIA GPU architectures (Ada L4 \texttt{SM 8.9} == Turing T4 \texttt{SM 7.5}). For open-weight production inference, single-pass deterministic replay provides zero-soundness-error token auditing with 0\% provider proving work, while our composed \texttt{TS02} Rust/WASM verifier demonstrates an inspectable, adversarially hardened small-model cryptographic reference implementation.
 
 \bibliographystyle{plain}
 \bibliography{references}

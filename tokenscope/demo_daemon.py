@@ -7,7 +7,7 @@ Keeps real ExactInt8QwenModel (Qwen2.5-1.5B-Instruct) warm on NVIDIA L4 and expo
   POST /chat    — real exact-INT8 KV-cache serving with optional live cheat mode
                   (honest | cheat_int4_l5 | cheat_1bit_l17 | cheat_last_token)
   POST /audit   — unannounced post-hoc 1-pass causal prefill replay + 28-layer SHA-256 prover
-                  + zero-trust verification returning exact per-layer pass/fail breakdown!
+                  + independent TS01 verification returning per-layer pass/fail breakdown!
 """
 import argparse
 import hashlib
@@ -50,7 +50,7 @@ def gpu_telemetry():
 
 def verify_proof_detailed(model, proof_bytes: bytes, expected_prompt_tokens, expected_gen_tokens, engine: CudaM61Engine):
     """
-    Zero-trust TS01 verification returning exact per-layer status for live UI visualization
+    Independent TS01 verification returning per-layer status for live UI visualization
     (embed, L0..L27 unbroken residual chain, lm_head, 151,936-vocab argmax limbs, 4 global LogUps).
     """
     t0 = time.perf_counter()
@@ -308,12 +308,15 @@ class DemoState:
         if mode == "cheat_int4_l5":
             w = self.orig_l5_gate
             self.model.layers[5]["gate_proj_w"] = ((w.to(torch.int16) // 16) * 16).clamp(-127, 127).to(torch.int8).contiguous()
+            self.model.refresh_stacked_weights()
         elif mode == "cheat_1bit_l17":
             self.model.layers[17]["down_proj_w"][0, 0] = self.orig_l17_val + (1 if self.orig_l17_val < 127 else -1)
+            self.model.refresh_stacked_weights()
 
     def _restore_honest(self):
         self.model.layers[5]["gate_proj_w"] = self.orig_l5_gate
         self.model.layers[17]["down_proj_w"][0, 0] = self.orig_l17_val
+        self.model.refresh_stacked_weights()
 
     def chat(self, prompt: str, max_tokens: int = 24, mode: str = "honest"):
         req_id = f"req-{uuid.uuid4().hex[:10]}"

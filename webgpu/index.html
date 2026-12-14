@@ -141,43 +141,43 @@ td.b { color: var(--bad); font-weight: 600; }
       <a href="https://github.com/ianm199/tokenscope" style="color:var(--muted);text-decoration:none;">GitHub</a>
     </div>
   </nav>
-  <p class="meta">TokenScope · Live Browser WebGPU Demo · SmolLM2-135M-Instruct (Exact-INT8 Linear Projections) · WGSL Kernel Benchmark</p>
-  <h1>TokenScope: Live Exact-INT8 Inference &amp; Weight Audit in Your Browser</h1>
+  <p class="meta">TokenScope · Live Browser Demo · WebGPU SmolLM2-135M Exact-INT8 Freivalds + Compiled Rust WASM TS02 Verifier</p>
+  <h1>TokenScope: Live Exact-INT8 Inference &amp; Rust WASM TS02 Verification</h1>
   <div class="status-bar">
-    <span id="gpu-status">Initializing WebGPU &amp; loading 129 MB INT8 weights...</span>
+    <span id="gpu-status">Initializing WebGPU &amp; loading 129.2 MiB INT8 weights...</span>
     <span class="badge blue" id="gpu-badge">LOADING</span>
   </div>
   <div id="nowebgpu-banner" class="card warn" style="display:none;gap:6px;">
     <div class="k">WebGPU Unavailable in This Browser</div>
-    <p style="margin:0;font-size:13.5px;line-height:1.5;">This live browser demo executes <code>SmolLM2-135M</code> directly on your GPU via WebGPU. Open this page in Chrome 113+, Edge 113+, Arc, or Brave with hardware acceleration enabled, or inspect the archived L4 audit dashboard on the <a href="../auditor/" style="color:var(--accent);">Auditor page</a>.</p>
+    <p style="margin:0;font-size:13.5px;line-height:1.5;">Panel 1 requires WebGPU (Chrome/Edge/Brave 113+). <strong>Panel 2 (Compiled Rust WASM TS02 Verifier)</strong> runs directly in every browser without WebGPU.</p>
   </div>
   <div class="mm-grid">
     <div class="mm-card">
-      <div class="k">Panel 1 · Live Exact-INT8 Freivalds</div>
-      <p class="p">Runs real 30-layer <code>SmolLM2-135M</code> on your GPU and checks all <strong>60 Q/V linear projections</strong> modulo <code>2^31 - 1</code> using Web Crypto random vectors. Toggle <strong>CHEAT</strong> to inject 0.6% &plusmn;1 weight drift: Exact-INT8 flags <strong>60/60 projections</strong> (0/60 when honest) while the simulated <code>BF16</code> check stays inside its rounding floor.</p>
+      <div class="k">Panel 1 · Live WebGPU Freivalds</div>
+      <p class="p">Runs real 30-layer <code>SmolLM2-135M</code> on your GPU and checks all <strong>60 Q/V linear projections</strong> modulo <code>2^31 - 1</code> using Web Crypto random vectors. Toggle <strong>CHEAT</strong> to inject 0.6% &plusmn;1 weight drift: Exact-INT8 flags <strong>60/60 projections</strong> while simulated <code>BF16</code> stays inside its rounding floor.</p>
     </div>
     <div class="mm-card">
-      <div class="k">Panel 2 · WGSL Kernel Microbenchmark</div>
-      <p class="p">Benchmarks WGSL Mersenne-31 Sumcheck and LogUp shader speed on synthetic inputs with fixed test challenges and checks the public weight opening on <code>q_proj</code>. It is a kernel throughput benchmark, not a standalone cryptographic proof.</p>
+      <div class="k">Panel 2 · Real Rust WASM TS02 Verifier</div>
+      <p class="p">Runs the compiled zero-dependency Rust verifier (<code>tokenscope_core.wasm</code>, 243 KB) in your browser to check a real <strong>composed <code>TS02</code> <code>F_{p^2}</code> + Ligero Merkle PCS proof</strong> on a 2-layer reference Transformer (<code>D=16, D_ffn=32, H=2, H_kv=1, V=32, S=4</code>; 1,043 + 12 claims, fixed <code>t=128</code> column queries, pinned expected digest) in ~34 ms.</p>
     </div>
     <div class="mm-card">
-      <div class="k">Full-Model Auditing (CUDA)</div>
-      <p class="p">In the full CUDA <code>tokenscope</code> package, every layer (including <code>RMSNorm</code>, <code>RoPE</code>, <code>SiLU</code>, and attention) runs in exact integer arithmetic so single-pass deterministic prefill replay verifies every weight, bias, norm gain, and token with zero soundness error.</p>
+      <div class="k">Production Auditing (CUDA)</div>
+      <p class="p">In the CUDA <code>tokenscope</code> engine, fused exact-<code>INT8</code> kernels + CUDA Graphs reach <strong>114–1,777 tok/s</strong> (<code>1.5B</code>) and <strong>31.6–340.5 tok/s</strong> (<code>7B</code>) on L4 with <code>0</code>-bit batch invariance across <code>B=1..32</code> and single-pass replay.</p>
     </div>
   </div>
   <div class="confirm-box">
     <div class="confirm-col yes">
-      <h3>What This Browser Demo Shows</h3>
+      <h3>What This Browser Demo Proves Live</h3>
       <ul>
-        <li><strong>Panel 1 (Live Freivalds):</strong> Runs real <code>SmolLM2-135M</code> INT8 linear weights on your GPU and demonstrates why exact integer matrix products have a zero noise floor compared to a simulated <code>BF16</code> check.</li>
-        <li><strong>Panel 2 (WGSL Microbenchmark):</strong> Measures browser GPU shader speed for Sumcheck and LogUp reduction kernels and demonstrates public weight opening sensitivity on <code>q_proj</code>.</li>
+        <li><strong>Panel 1 (WebGPU Freivalds):</strong> Runs real <code>SmolLM2-135M</code> INT8 linear weights on your GPU with zero noise floor on exact integer dot products.</li>
+        <li><strong>Panel 2 (Rust WASM TS02):</strong> Independently hashes the bundled public parameters against a pinned expected <code>model_digest</code>, checks all 1,043 + 12 composed <code>F_{p^2}</code> Sumcheck/Zerocheck/LogUp claims, opens public weights, biases, scales, gammas, RoPE tables, and LUTs, and verifies both rate-1/8 Ligero SHA-256 Merkle PCS openings (<code>t=128</code> queries; &ge;106 provable unique-decoding bits).</li>
       </ul>
     </div>
     <div class="confirm-col scope">
       <h3>Exact Scope &amp; Limitations</h3>
       <ul>
-        <li><strong>Browser f32 ops:</strong> For browser simplicity, Panel 1 runs <code>RMSNorm</code> and softmax in WebGPU <code>f32</code> between exact-<code>INT8</code> GEMVs; full 0-bit determinism lives in the CUDA engine (<code>tokenscope/quant_engine.py</code>).</li>
-        <li><strong>Synthetic Panel 2:</strong> Panel 2 uses synthetic activations and fixed challenge constants to benchmark WGSL throughput; it is not a composed cryptographic proof.</li>
+        <li><strong>Panel 1 browser f32 ops:</strong> Panel 1 runs <code>RMSNorm</code> and softmax in WebGPU <code>f32</code> between exact-<code>INT8</code> GEMVs; full 0-bit cross-GPU determinism lives in the CUDA engine (<code>tokenscope/quant_engine.py</code>).</li>
+        <li><strong>Panel 2 model size:</strong> The live browser bundle verifies a complete 2-layer synthetic exact-<code>INT8</code> Transformer (<code>D=16, D_ffn=32, V=32, S=4</code>; <code>1,269 KB</code> total = <code>12.9 KB</code> public weights + <code>1,256.2 KB</code> proof payload) with linear-in-weights verifier work; for <code>7B</code> production turns, deterministic replay runs in <code>42.9–558.7 ms</code> across <code>S=64..1,024</code> (<code>22.03 s</code> at <code>S=8,192</code>) with 0 proof bytes.</li>
         <li><strong>Spare hardware:</strong> Verifying returned tokens came from exact public weights does not bound separate jobs on spare GPUs without hardware metering.</li>
       </ul>
     </div>
@@ -234,66 +234,54 @@ td.b { color: var(--bad); font-weight: 600; }
   </div>
 </section>
 
-<!-- PANEL 2: WGSL Sumcheck & LogUp Kernel Microbenchmark -->
+<!-- PANEL 2: Real Compiled Rust -> WASM Zero-Gap TS02 Verifier -->
 <section class="panel">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
     <div>
-      <h2>2. WGSL Sumcheck &amp; LogUp Kernel Microbenchmark (Synthetic Inputs)</h2>
-      <p class="meta">Benchmarks WGSL Mersenne-31 Sumcheck and LogUp reduction kernels on synthetic activations with deterministic test challenges; checks public q_proj weight opening in JS BigInt (throughput benchmark, not a standalone proof).</p>
+      <h2>2. Composed TS02 Reference Verifier (Compiled Rust &rarr; WebAssembly)</h2>
+      <p class="meta">Executes zero-dependency <code>tokenscope_core.wasm</code> (243 KB) in your browser on a 2-layer <code>D=16, V=32, S=4</code> <code>TS02B</code> bundle (1,269 KB total = 12.9 KB public weights + 1,256.2 KB proof): checks pinned <code>model_digest</code>, verifies 1,043 + 12 composed <code>F_{p^2}</code> claims + public weight/bias/scale/gamma/RoPE/LUT openings + 3 Sound LogUp-PIOPs + 2 Ligero SHA-256 Merkle PCS openings (fixed <code>t=128</code> queries).</p>
     </div>
-    <label class="toggle" id="tamper-label">
-      <input type="checkbox" id="tamper-toggle">
-      <span>TAMPER: Flip 1 single INT8 weight entry in q_proj</span>
-    </label>
+    <span class="badge blue" id="wasm-badge">LOADING WASM</span>
   </div>
 
   <div class="controls">
-    <select id="layer-select" style="flex:0 0 auto;min-width:130px;">
-      <option value="0" selected>Layer 0</option>
-      <option value="14">Layer 14</option>
-      <option value="29">Layer 29</option>
+    <select id="wasm-attack-select" style="flex:1;min-width:260px;">
+      <option value="honest" selected>Honest TS02 Bundle (2L D=16 · 1,043+12 claims · t=128 · pinned digest)</option>
+      <option value="tamper_weight">Attack: Flip 1 bit in public model weights / RoPE table</option>
+      <option value="tamper_pcs">Attack: Flip 1 bit in Ligero SHA-256 Merkle PCS column</option>
+      <option value="tamper_sumcheck">Attack: Flip 1 bit in mid-proof Sumcheck polynomial</option>
+      <option value="truncate">Attack: Truncate TS02B bundle by 1 byte</option>
     </select>
-    <select id="batch-select" style="flex:0 0 auto;min-width:160px;">
-      <option value="64">Batch M = 64 tokens</option>
-      <option value="128" selected>Batch M = 128 tokens</option>
-      <option value="256">Batch M = 256 tokens</option>
-    </select>
-    <button class="primary" id="btn-prove" disabled>Run WGSL Kernel Benchmark</button>
+    <button class="primary" id="btn-wasm-verify" disabled>Verify TS02 Proof in WASM</button>
+    <label class="secondary" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:6px;border:1px solid var(--line);background:var(--subtle);font:500 12.5px var(--mono);">
+      <span>Load Custom .ts02b</span>
+      <input type="file" id="wasm-file-input" accept=".ts02b" style="display:none;">
+    </label>
   </div>
 
   <div class="cards">
-    <div class="card" id="card-sc-verdict">
-      <div class="k">q_proj Opening &amp; Kernel Check</div>
-      <div class="big" id="val-sc-verdict">—</div>
-      <div class="sub" id="sub-sc-verdict">Checks synthetic round sums + public q_proj W(r3, r2)</div>
+    <div class="card" id="card-wasm-verdict">
+      <div class="k">Rust WASM TS02 Verdict</div>
+      <div class="big" id="val-wasm-verdict">—</div>
+      <div class="sub" id="sub-wasm-verdict">Composed F_{p^2} + Ligero Merkle PCS (t=128) + pinned public weight openings</div>
     </div>
     <div class="card">
-      <div class="k">WGSL Kernel Time (7 Proj + 3 LUTs)</div>
-      <div class="big" id="val-sc-prover">—</div>
-      <div class="sub" id="sub-sc-prover">7 matmul sumchecks + 3 synthetic LogUp kernels</div>
+      <div class="k">Browser WASM Verify Time</div>
+      <div class="big" id="val-wasm-ms">—</div>
+      <div class="sub" id="sub-wasm-ms">Single-threaded compiled Rust (no external crates)</div>
     </div>
     <div class="card">
-      <div class="k">Synthetic LogUp Kernels</div>
-      <div class="big" id="val-sc-logup">—</div>
-      <div class="sub" id="sub-sc-logup">Single inversion per GPU thread (4,096-entry test table)</div>
+      <div class="k">Composed Claims Verified</div>
+      <div class="big" id="val-wasm-claims">—</div>
+      <div class="sub" id="sub-wasm-claims">Embed, RMSNorm, ActQuant, QKV, RoPE, 14-bit Attn, SwiGLU, Argmax</div>
     </div>
   </div>
 
-  <div class="grid2">
-    <div class="scroll">
-      <h3 style="margin-bottom:6px;">7 Projections + 3 LogUp Lookups</h3>
-      <table class="data" id="proj-table">
-        <thead><tr><th>Op</th><th>Shape / N</th><th>WGSL ms</th><th>Verifier</th></tr></thead>
-        <tbody><tr><td colspan="4" class="meta">Click "Prove Full Layer on GPU" to run.</td></tr></tbody>
-      </table>
-    </div>
-    <div class="scroll">
-      <h3 style="margin-bottom:6px;">q_proj Sumcheck Transcript (mod 2^31 - 1)</h3>
-      <table class="data" id="round-table">
-        <thead><tr><th>Rnd</th><th>g(0)+g(1)</th><th>Expected</th><th>OK</th></tr></thead>
-        <tbody><tr><td colspan="4" class="meta">Transcript rounds appear here after proving.</td></tr></tbody>
-      </table>
-    </div>
+  <div class="scroll">
+    <table class="data" id="wasm-result-table">
+      <thead><tr><th>Field</th><th>Rust WASM Verifier Output</th></tr></thead>
+      <tbody><tr><td colspan="2" class="meta">Click "Verify TS02 Proof in WASM" to run the compiled Rust verifier.</td></tr></tbody>
+    </table>
   </div>
 </section>
 
@@ -306,12 +294,17 @@ const gpuStatus = document.getElementById("gpu-status");
 const gpuBadge = document.getElementById("gpu-badge");
 const btnGen = document.getElementById("btn-gen");
 const btnStop = document.getElementById("btn-stop");
-const btnProve = document.getElementById("btn-prove");
 const cheatToggle = document.getElementById("cheat-toggle");
 const cheatLabel = document.getElementById("cheat-label");
-const tamperToggle = document.getElementById("tamper-toggle");
-const tamperLabel = document.getElementById("tamper-label");
 const layerGrid = document.getElementById("layer-grid");
+
+const wasmBadge = document.getElementById("wasm-badge");
+const btnWasmVerify = document.getElementById("btn-wasm-verify");
+const wasmAttackSelect = document.getElementById("wasm-attack-select");
+const wasmFileInput = document.getElementById("wasm-file-input");
+
+let wasmExports = null;
+let defaultTs02Bundle = null;
 
 // Populate 60 projection grid cells
 for (let l = 0; l < 30; l++) {
@@ -327,14 +320,129 @@ for (let l = 0; l < 30; l++) {
 cheatToggle.addEventListener("change", () => {
   cheatLabel.classList.toggle("danger", cheatToggle.checked);
 });
-tamperToggle.addEventListener("change", () => {
-  tamperLabel.classList.toggle("danger", tamperToggle.checked);
+
+async function bootWasm() {
+  try {
+    const [wasmRes, bundleRes] = await Promise.all([
+      fetch("./wasm/tokenscope_core.wasm"),
+      fetch("./wasm/honest_2layer_ts02.ts02b"),
+    ]);
+    if (!wasmRes.ok || !bundleRes.ok) throw new Error(`HTTP ${wasmRes.status}/${bundleRes.status}`);
+    const [wasmBytes, bundleBuf] = await Promise.all([wasmRes.arrayBuffer(), bundleRes.arrayBuffer()]);
+    const { instance } = await WebAssembly.instantiate(wasmBytes, {});
+    wasmExports = instance.exports;
+    defaultTs02Bundle = new Uint8Array(bundleBuf);
+    wasmBadge.textContent = `WASM READY (${(wasmBytes.byteLength / 1024).toFixed(0)} KB)`;
+    wasmBadge.className = "badge good";
+    btnWasmVerify.disabled = false;
+    window.__ts02WasmReady = true;
+    runWasmVerify(defaultTs02Bundle, "Honest TS02 Bundle");
+  } catch (err) {
+    wasmBadge.textContent = `WASM ERROR`;
+    wasmBadge.className = "badge bad";
+    document.getElementById("sub-wasm-verdict").textContent = err.message;
+  }
+}
+
+const PINNED_TS02_DIGEST = "e6c3b990a7ab0718fbb5d3f75fb8ccc81e17151d90df62b49727c8c481bd80b2";
+
+function runWasmVerify(buf, label, expectedDigest = PINNED_TS02_DIGEST) {
+  const { memory, ts_alloc, ts_dealloc, ts_verify_ts02_bundle_with_digest, ts_verify_ts02_bundle, ts_result_ptr } = wasmExports;
+  const ptr = ts_alloc(buf.length);
+  new Uint8Array(memory.buffer, ptr, buf.length).set(buf);
+  let outLen, ms;
+  if (expectedDigest && ts_verify_ts02_bundle_with_digest) {
+    const dBytes = new TextEncoder().encode(expectedDigest);
+    const dPtr = ts_alloc(dBytes.length);
+    new Uint8Array(memory.buffer, dPtr, dBytes.length).set(dBytes);
+    const t0 = performance.now();
+    outLen = ts_verify_ts02_bundle_with_digest(ptr, buf.length, dPtr, dBytes.length);
+    ms = performance.now() - t0;
+    ts_dealloc(dPtr, dBytes.length);
+  } else {
+    const t0 = performance.now();
+    outLen = ts_verify_ts02_bundle(ptr, buf.length);
+    ms = performance.now() - t0;
+  }
+  const outPtr = ts_result_ptr();
+  const txt = new TextDecoder().decode(new Uint8Array(memory.buffer, outPtr, outLen));
+  ts_dealloc(ptr, buf.length);
+  const res = JSON.parse(txt);
+  window.__lastWasmResult = { res, ms, label };
+
+  const cVer = document.getElementById("card-wasm-verdict");
+  const vVer = document.getElementById("val-wasm-verdict");
+  const sVer = document.getElementById("sub-wasm-verdict");
+  if (res.accepted) {
+    cVer.className = "card good";
+    vVer.textContent = "ACCEPTED ✓";
+    sVer.textContent = `weight_openings_verified=true · ${label}`;
+  } else {
+    cVer.className = "card bad";
+    vVer.textContent = "REJECTED ✕";
+    sVer.textContent = res.failed_check || "verification failed";
+  }
+  document.getElementById("val-wasm-ms").textContent = `${ms.toFixed(1)} ms`;
+  document.getElementById("sub-wasm-ms").textContent = `Bundle ${(buf.length / 1024).toFixed(1)} KB · tokenscope_core.wasm`;
+  document.getElementById("val-wasm-claims").textContent = res.accepted ? `${res.main_claims_verified} + ${res.inv_claims_verified}` : "0 (Halted)";
+
+  const tbody = document.querySelector("#wasm-result-table tbody");
+  const rows = [
+    ["Scenario", label],
+    ["spec_version", res.spec_version],
+    ["protocol_status", res.protocol_status],
+    ["accepted", String(res.accepted)],
+    ["weight_openings_verified", String(res.weight_openings_verified)],
+    ["failed_check", res.failed_check || "null"],
+    ["model_digest (recomputed)", res.model_digest || "—"],
+    ["verified tokens (prompt_len / gen)", res.accepted ? `prompt_len=${res.prompt_len}, gen=${JSON.stringify(res.gen_tokens)}` : "—"],
+    ["main_claims_verified", String(res.main_claims_verified)],
+    ["inv_claims_verified", String(res.inv_claims_verified)],
+    ["wasm_verify_ms", `${ms.toFixed(2)} ms`],
+  ];
+  tbody.innerHTML = "";
+  for (const [k, v] of rows) {
+    const tr = document.createElement("tr");
+    const cls = (k === "accepted") ? (res.accepted ? "g" : "b") : "";
+    tr.innerHTML = `<td>${k}</td><td class="${cls}"></td>`;
+    tr.children[1].textContent = v;
+    tbody.appendChild(tr);
+  }
+}
+
+btnWasmVerify.addEventListener("click", () => {
+  if (!wasmExports || !defaultTs02Bundle) return;
+  const mode = wasmAttackSelect.value;
+  let buf = new Uint8Array(defaultTs02Bundle);
+  let label = "Honest TS02 Bundle";
+  if (mode === "tamper_weight") {
+    buf[100] ^= 1;
+    label = "Tampered public weight bit (offset 100)";
+  } else if (mode === "tamper_pcs") {
+    buf[Math.floor(buf.length * 0.7)] ^= 1;
+    label = "Tampered Ligero Merkle PCS column";
+  } else if (mode === "tamper_sumcheck") {
+    buf[18000] ^= 1;
+    label = "Tampered Sumcheck polynomial byte (offset 18000)";
+  } else if (mode === "truncate") {
+    buf = buf.slice(0, buf.length - 1);
+    label = "Truncated bundle (-1 byte)";
+  }
+  runWasmVerify(buf, label);
+});
+
+wasmFileInput.addEventListener("change", async (ev) => {
+  const file = ev.target.files?.[0];
+  if (!file || !wasmExports) return;
+  const buf = new Uint8Array(await file.arrayBuffer());
+  runWasmVerify(buf, `Uploaded file: ${file.name}`, "");
 });
 
 async function boot() {
+  bootWasm();
   if (!navigator.gpu) {
     document.getElementById("nowebgpu-banner").style.display = "flex";
-    gpuStatus.textContent = "WebGPU is not exposed by this browser.";
+    gpuStatus.textContent = "WebGPU is not exposed by this browser (Panel 2 WASM verifier works below).";
     gpuBadge.textContent = "NO WEBGPU";
     gpuBadge.className = "badge warn";
     return;
@@ -344,8 +452,7 @@ async function boot() {
     gpuBadge.textContent = "WEBGPU READY";
     gpuBadge.className = "badge good";
     btnGen.disabled = false;
-    btnProve.disabled = false;
-    window.__POIEngine = engine; // Expose for automated verification
+    window.__POIEngine = engine;
   } catch (err) {
     gpuStatus.textContent = `Init failed: ${err.message}`;
     gpuBadge.textContent = "ERROR";
@@ -363,7 +470,6 @@ btnGen.addEventListener("click", async () => {
   const outEl = document.getElementById("chat-output");
 
   btnGen.disabled = true;
-  btnProve.disabled = true;
   btnStop.disabled = false;
   stopFlag = false;
   outEl.textContent = "Prefilling prompt on GPU...";
@@ -409,7 +515,6 @@ btnGen.addEventListener("click", async () => {
     window.__lastText = outEl.textContent;
   }
   btnGen.disabled = false;
-  btnProve.disabled = false;
   btnStop.disabled = true;
 });
 
@@ -451,68 +556,6 @@ function renderAudit(res, nToks, decMs) {
     if (cell) cell.className = item.exactMismatches === 0 ? "lcell ok" : "lcell fail";
   }
 }
-
-btnProve.addEventListener("click", async () => {
-  const layerIdx = Number(document.getElementById("layer-select").value);
-  const batchM = Number(document.getElementById("batch-select").value);
-  const tamperBit = tamperToggle.checked;
-
-  btnProve.disabled = true;
-  btnGen.disabled = true;
-  document.getElementById("val-sc-verdict").textContent = "Proving...";
-
-  const res = await engine.proveFullLayerM31({ layerIdx, batchM, tamperBit });
-  window.__lastProof = res;
-
-  const cVer = document.getElementById("card-sc-verdict");
-  const vVer = document.getElementById("val-sc-verdict");
-  const sVer = document.getElementById("sub-sc-verdict");
-  if (res.allOk) {
-    cVer.className = "card good";
-    vVer.textContent = "BENCHMARK PASS ✓";
-    sVer.textContent = `Synthetic M31 kernels + public q_proj W(r3,r2) opening matched`;
-  } else {
-    cVer.className = "card bad";
-    vVer.textContent = "TAMPER CAUGHT ✕";
-    sVer.textContent = `Public-weight W(r3,r2) mismatch caught on q_proj!`;
-  }
-
-  document.getElementById("val-sc-prover").textContent = `${res.totalProverMs.toFixed(1)} ms`;
-  document.getElementById("sub-sc-prover").textContent = `JS Verifier: ${res.totalVerifierMs.toFixed(2)} ms · ${res.adapterInfo}`;
-
-  const luMs = res.logupResults.reduce((s, x) => s + x.ms, 0);
-  const luOk = res.logupResults.every((x) => x.ok);
-  document.getElementById("val-sc-logup").textContent = `${luMs.toFixed(1)} ms`;
-  document.getElementById("sub-sc-logup").textContent = luOk ? "4/4 synthetic kernels matched (3 LUTs + scale)" : "Kernel mismatch!";
-
-  const pBody = document.querySelector("#proj-table tbody");
-  pBody.innerHTML = "";
-  for (const pr of res.projResults) {
-    const tr = document.createElement("tr");
-    tr.innerHTML = `<td>${pr.name}</td><td>${pr.shape}</td><td>${pr.proverMs.toFixed(1)} ms</td><td class="${pr.allOk ? "g" : "b"}">${pr.allOk ? "PASS" : "FAIL (W mismatch)"}</td>`;
-    pBody.appendChild(tr);
-  }
-  for (const lu of res.logupResults) {
-    const tr = document.createElement("tr");
-    tr.innerHTML = `<td>LogUp ${lu.label}</td><td>N=${lu.nElems.toLocaleString()}</td><td>${lu.ms.toFixed(1)} ms</td><td class="${lu.ok ? "g" : "b"}">${lu.ok ? "LHS==RHS" : "FAIL"}</td>`;
-    pBody.appendChild(tr);
-  }
-
-  const rBody = document.querySelector("#round-table tbody");
-  rBody.innerHTML = "";
-  const qRes = res.projResults[0];
-  for (const rd of qRes.rounds) {
-    const tr = document.createElement("tr");
-    tr.innerHTML = `<td>#${rd.round}</td><td>${rd.sum01}</td><td>${rd.expected}</td><td class="${rd.ok ? "g" : "b"}">${rd.ok ? "✓" : "✕"}</td>`;
-    rBody.appendChild(tr);
-  }
-  const trFin = document.createElement("tr");
-  trFin.innerHTML = `<td><strong>W(r3,r2)</strong></td><td colspan="2">Public-weight binding check</td><td class="${qRes.pubWeightOk ? "g" : "b"}">${qRes.pubWeightOk ? "EXACT ✓" : "TAMPERED ✕"}</td>`;
-  rBody.appendChild(trFin);
-
-  btnProve.disabled = false;
-  btnGen.disabled = false;
-});
 
 boot();
 </script>

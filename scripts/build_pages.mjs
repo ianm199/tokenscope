@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 const OUT = path.join(ROOT, "_site");
-const CHUNK_BYTES = 34 * 1024 * 1024; // 34 MiB chunks -> 4 files for 130 MiB model_q8.bin
+const CHUNK_BYTES = 34 * 1024 * 1024; // 34 MiB chunks -> 4 files for 129.2 MiB model_q8.bin
 
 function ensureDir(p) {
   fs.mkdirSync(p, { recursive: true });
@@ -48,15 +48,31 @@ for (const fn of ["index.html", "sample_l4_session.json"]) {
   copyFile(path.join(ROOT, "auditor-ui", fn), path.join(OUT, "auditor", fn));
 }
 
-// 4. Live Browser WebGPU Demo
+// 4. Live Browser WebGPU Demo + Real Rust/WASM TS02 Verifier
 for (const fn of ["index.html", "engine.js", "shaders.js", "tokenizer.js"]) {
   copyFile(path.join(ROOT, "webgpu", fn), path.join(OUT, "demo", fn));
 }
+for (const fn of ["tokenscope_core.wasm", "honest_2layer_ts02.ts02b"]) {
+  const src = path.join(ROOT, "webgpu", "wasm", fn);
+  if (fs.existsSync(src)) copyFile(src, path.join(OUT, "demo", "wasm", fn));
+}
 
-// 5. Spec + Golden Vectors
+// 5. Spec + Golden Vectors + Benchmark Artifacts
 copyFile(path.join(ROOT, "docs/SPEC.md"), path.join(OUT, "spec/SPEC.md"));
-copyFile(path.join(ROOT, "vectors/golden_v1.json"), path.join(OUT, "spec/golden_v1.json"));
-copyFile(path.join(ROOT, "vectors/benchmarks_l4.json"), path.join(OUT, "spec/benchmarks_l4.json"));
+copyFile(path.join(ROOT, "docs/VLLM_INTEGRATION_SPEC.md"), path.join(OUT, "spec/VLLM_INTEGRATION_SPEC.md"));
+for (const fn of [
+  "golden_v1.json",
+  "benchmarks_l4.json",
+  "wave1_l4_results.json",
+  "wave1_7b_quality.json",
+  "cross_gpu_parity.json",
+  "wave2_vllm_l4.json",
+  "v02_redteam_and_parity_l4.json",
+  "ts02_reference_meta.json",
+]) {
+  const src = path.join(ROOT, "vectors", fn);
+  if (fs.existsSync(src)) copyFile(src, path.join(OUT, "spec", fn));
+}
 
 // 6. Chunk SmolLM2-135M INT8 weights into <=34 MiB parts for GitHub Pages
 const modelSrc = path.join(ROOT, "webgpu/model");

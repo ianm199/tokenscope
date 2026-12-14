@@ -1,21 +1,18 @@
 # TokenScope Roadmap
 
-## Shipped & Sound Today (v0.1 — Deterministic Exact-INT8 Replay Auditing)
-- [x] **Associative exact-`INT8` engine (`tokenscope/quant_engine.py`):** `0`-bit parity between KV-cache decode and single-pass causal-prefill replay on `Qwen2.5-1.5B` and `Qwen2.5-7B`; full parameter `model_digest` hashing weights, `Q22` scales, biases, `RMSNorm` gains, `RoPE` tables, and canonical LUTs.
-- [x] **Real WikiText-2 quality up to 1,024 tokens:** `Qwen2.5-7B` `6.164` vs. `5.742` `BF16` at 1,024 tokens; `Qwen2.5-1.5B` `7.587` vs. `6.830` `BF16`.
-- [x] **Deterministic `T > 0` + `top_p` integer sampling:** Verified `0`-bit reproducible and distinct from greedy decode (`golden_v1.json`).
-- [x] **Zero-soundness-error replay auditor (`tokenscope/replay_auditor.py`):** Catches `8/8` live attacks (`INT4`, real `Qwen2.5-0.5B` swap, real 1-step SGD LoRA, 1-bit `L17` tamper, `L5` bias edit, zeroed `final_ln_gamma`, last-token forgery, and seeded `T=0.7, top_p=0.9` forgery) in `~197–234 ms` with `0%` provider proving overhead.
-- [x] **Parser & wire hardening (`proof_format.py`, `crates/tokenscope-core`):** Rejects non-canonical `>= P` field elements, duplicate JSON header keys, invalid layer counts, duplicate sparse LogUp indices, and zero denominators; documents known `TS01` all-zero forgery openly in unit tests.
+## Shipped in v0.2.0 — Production Deterministic Exact-INT8 Replay & Composed `TS02` Reference Verifier
+- [x] **Fused CUDA-Graph exact-`INT8` engine (`tokenscope/quant_engine.py`, `tokenscope/cuda_exact_ops.py`):** 9 fused NVRTC/CuPy kernels, `0`-bit batch invariance (`B=1..32 == prefill`), `114.0–1,777.0 tok/s` (`1.5B`) and `31.6–340.5 tok/s` (`7B`) on NVIDIA L4, `S=64..8,192` context scaling without OOM, and canonical CPU IEEE-754 `float64` weight quantization verified `0`-bit identical across NVIDIA L4 (`SM 8.9`) and NVIDIA T4 (`SM 7.5`) (`7,900,672` logits).
+- [x] **Quality evaluation (`vectors/wave1_l4_results.json`, `vectors/wave1_7b_quality.json`):** Full 297,984-token WikiText-2 test perplexity (`1.5B` `+3.26%`, `7B` `+3.65%` default SmoothQuant / `+3.82%` `sq_a0.70_novo`) and MMLU 500-question accuracy (`7B` `351/500 = 70.2%` vs. `360/500 = 72.0%` `BF16`).
+- [x] **Deterministic `T > 0` + `top_p` integer sampling & replay auditor (`tokenscope/replay_auditor.py`, `tokenscope/server.py`):** Enforces EOS termination, `finish_reason` allowlist, `max_new_tokens` truncation checks, and token-ID bounds; `v0.2.0` red-team suite verified across multiple prompts on NVIDIA L4.
+- [x] **Live out-of-tree `vLLM 0.35.0` adapter (`tokenscope/vllm_plugin.py`):** Registered via `vllm.ModelRegistry.register_model("Qwen2ForCausalLM", ...)` for single-sequence (`max_num_seqs=1`), eager (`enforce_eager=True`), `dtype="float32"`, greedy (`temperature=0.0`) raw-weight serving with bit-exact token parity against standalone replay (`vectors/wave2_vllm_l4.json`).
+- [x] **Composed `TS02` reference verifier over $\mathbb{F}_{(2^{61}-1)^2}$ (`tokenscope/ts02_protocol.py`, `crates/tokenscope-core`, `webgpu/wasm/tokenscope_core.wasm`):** Full backward GKR + Sumcheck + LogUp-PIOP + rate-$1/8$ Ligero Merkle PCS with fixed `t=128` column queries ($\ge 106$ provable unique-decoding bits; field-limited under Johnson-bound proximity gaps), zero-dependency Rust verifier compiled to native CLI and WebAssembly, verified on a 2-layer (`D=16, D_ffn=32, H=2, H_kv=1, V=32, S=4`) reference Transformer.
 
-## v0.2 — Serving Speed & Real vLLM Runtime Integration
-- [ ] **C++ / `CUDAGraph`-compatible decode kernels (`torch.ops.tokenscope.*`):** Move the eager Python/CuPy `__dp4a` GEMV wrapper into a C++ extension so `M=1` exact-`INT8` decode runs at full hardware memory bandwidth.
-- [ ] **End-to-end `vLLM` integration:** Support vLLM's merged QKV/gate-up `weight_loader`, propagate `Q14 int32` activations through `RMSNorm`/`RoPE`/`SiLU`/`PagedAttention`, and run a live `vllm serve` continuous-batching equivalence test.
-- [ ] **14-bit attention weights (`p_hi, p_lo`):** Optional higher-precision exact integer softmax for ultra-long contexts (`4k–32k` tokens).
+## v0.3 — Continuous Batching in vLLM & Multi-Architecture Support
+- [ ] **Multi-sequence continuous batching & PagedAttention inside vLLM V1:** Extend `TokenScopeVllmQwen2ForCausalLM` beyond `max_num_seqs=1` / `enforce_eager=True` to use vLLM's `forward_context` slot mappings with an integer-exact paged KV cache and seeded `T > 0` sampling inside vLLM.
+- [ ] **Additional model families:** Add exact-`INT8` adapters for Llama-3, Mistral, and Gemma architectures with published SmoothQuant calibration scripts and folded checkpoints.
+- [ ] **Expanded cross-architecture parity matrix:** Verify `0`-bit logit parity on NVIDIA A100 (`SM 8.0`), H100 (`SM 9.0`), and AMD ROCm GPUs across multi-prompt long-context transcripts.
 
-## v0.3 — Composed Batched GKR Proof System (`TS02`)
-Only economically useful where batched cryptographic verification beats deterministic replay (e.g., folding 64–256 audited turns in one weight pass, or verifying without holding weights):
-- [ ] **Full backward GKR activation wiring:** Compose every linear Sumcheck's `fu` backward through `quantize_act`, `RMSNorm`, `RoPE`, `SiLU`, and `Attention` to `embed_q14[seq]` and bind LogUp input/output columns via LogUp-GKR (Papini & Haböck 2023).
-- [ ] **Explicit `gen_tokens` logit binding:** Enforce `logits[g, gen_tokens[g]] == claimed_max_logits[g]` with strict tie-breaking.
-- [ ] **Full parameter constraints & $\mathbb{F}_{p^2}$ Fiat–Shamir challenges:** Constrain biases, `mult_w`, `RMSNorm` gains, and `RoPE` inside the circuit; absorb all LogUp histograms before squeezing challenges; lift challenges to $\mathbb{F}_{(2^{61}-1)^2}$ for $>90$-bit non-interactive soundness under Fiat–Shamir.
-- [ ] **Direct `rhi` range lookup (`[0..63]`):** Replace `rhi * 1024` over the field with a direct 6-bit range check.
-- [ ] **Rust `safetensors` weight opening & `wasm32` target:** Allow CPU/browser verifiers to open public weights directly.
+## v0.4 — GPU-Accelerated & Sublinear-Verifier `TS02`
+- [ ] **CUDA prover for `TS02`:** Port the $\mathbb{F}_{p^2}$ NTT, Sumcheck, and Ligero PCS prover to CUDA to benchmark realistic proof generation latency on `0.5B–7B` models.
+- [ ] **Pre-committed public-weight PCS:** Commit public weights once offline into a reusable Merkle/polynomial commitment so verifiers check `O(log N)` weight openings instead of hashing and opening all public weights per bundle.
+- [ ] **Clamped-domain support & arbitrary sequence lengths:** Add explicit clamping gadgets for extreme outlier activations and arbitrary (non-power-of-two) sequence lengths in `TS02`.

@@ -1,0 +1,37 @@
+{
+  "spec_version": "TS02",
+  "arch": {
+    "n_layers": 2,
+    "D": 16,
+    "D_ffn": 32,
+    "H": 2,
+    "H_kv": 1,
+    "vocab_size": 32,
+    "seed": 7
+  },
+  "prompt_tokens": [
+    3,
+    11,
+    5
+  ],
+  "seq_tokens": [
+    3,
+    11,
+    5,
+    12
+  ],
+  "gen_tokens": [
+    12,
+    7
+  ],
+  "pcs_num_queries": 128,
+  "pcs_blowup": 8,
+  "model_digest": "e6c3b990a7ab0718fbb5d3f75fb8ccc81e17151d90df62b49727c8c481bd80b2",
+  "main_claims_verified": 1043,
+  "inv_claims_verified": 12,
+  "bundle_bytes": 1299545,
+  "weight_section_bytes": 13218,
+  "proof_payload_bytes": 1286327,
+  "python_prove_s": 33.91,
+  "python_verify_ms": 232.59
+}

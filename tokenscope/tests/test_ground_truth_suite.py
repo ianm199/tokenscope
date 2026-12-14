@@ -419,10 +419,12 @@ def main():
 
     def run_mut_attack(name, mut_fn, res_fn):
         mut_fn()
+        em15.refresh_stacked_weights()
         try:
             g_cheat, _ = em15.generate_greedy(p15, max_new_tokens=32)
         finally:
             res_fn()
+            em15.refresh_stacked_weights()
         v = replay_verify_completion(em15, p15_list, g_cheat)
         assert not v["accepted"], f"Replay missed {name}!"
         replay_attacks_15[name] = v
@@ -463,11 +465,13 @@ def main():
     replay_attacks_15["3_real_1step_sgd_lora"]["lora_max_abs_delta"] = round(lora_max_abs, 6)
     replay_attacks_15["3_real_1step_sgd_lora"]["int8_weights_changed"] = lora_i8_changed
 
-    # 4. Deep 1-bit tamper L17 down_proj[0,0] += 1 (on output logits / tokens: also check logit diff if argmax unchanged!)
+    # 4. Deep 1-bit tamper L17 down_proj[0,0] += 1
     orig_l17 = int(em15.layers[17]["down_proj_w"][0, 0].item())
     em15.layers[17]["down_proj_w"][0, 0] = orig_l17 + (1 if orig_l17 < 127 else -1)
+    em15.refresh_stacked_weights()
     g_1bit, l_1bit = em15.generate_greedy(p15, max_new_tokens=32)
     em15.layers[17]["down_proj_w"][0, 0] = orig_l17
+    em15.refresh_stacked_weights()
     v_1bit = replay_verify_completion(em15, p15_list, g_1bit)
     l_diff_1bit = int((l_1bit - dec_logits15).abs().max().item())
     replay_attacks_15["4_deep_1bit_l17"] = {
@@ -477,7 +481,7 @@ def main():
     }
     print(f"[1.5B Replay Attack {'4_deep_1bit_l17':24s}] token_caught={not v_1bit['accepted']} max_logit_diff={l_diff_1bit}", flush=True)
 
-    # 5. Bias tamper L5 q_proj_b += 1000 (Fable P0-3!)
+    # 5. Bias tamper L5 q_proj_b += 1000
     orig_b5 = em15.layers[5]["q_proj_b"].clone()
     run_mut_attack(
         "5_bias_tamper_l5",
@@ -485,7 +489,7 @@ def main():
         lambda: em15.layers[5].__setitem__("q_proj_b", orig_b5),
     )
 
-    # 6. RMSNorm gain tamper final_ln_gamma.zero_() (Fable P0-3!)
+    # 6. RMSNorm gain tamper final_ln_gamma.zero_()
     orig_fln = em15.final_ln_gamma.clone()
     run_mut_attack(
         "6_rmsnorm_tamper_final",
@@ -493,7 +497,7 @@ def main():
         lambda: em15.final_ln_gamma.copy_(orig_fln),
     )
 
-    # 7. Last-token forgery (Fable P0-2!)
+    # 7. Last-token forgery
     forged_last = list(gen15)
     forged_last[-1] = (forged_last[-1] + 137) % em15.vocab_size
     v_last = replay_verify_completion(em15, p15_list, forged_last)
@@ -509,7 +513,7 @@ def main():
     replay_attacks_15["8_sampled_t07_forgery"] = v_sf
     print(f"[1.5B Replay Attack {'8_sampled_t07_forgery':24s}] CAUGHT -> {v_sf['failed_check']}", flush=True)
 
-    # Experimental TS01 warmed-up 5-run median + Fable P0-1 GPU all-zero forgery confirmation!
+    # Experimental TS01 warmed-up 5-run median + uncomposed all-zero forgery confirmation
     eng = CudaM61Engine(max_k_pad=32768)
     # 2 warmup passes
     for _ in range(2):

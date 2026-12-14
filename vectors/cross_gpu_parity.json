@@ -1,0 +1,49 @@
+{
+  "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+  "canonical_weight_quant": "CPU IEEE-754 float64 (0-bit identical across CPU, L4, T4, vLLM)",
+  "reference_gpu": {
+    "gpu": "NVIDIA L4",
+    "sm": "8.9",
+    "model_digest": "56f95d1e6d815df9a524adfbaaf57b34a56e5d4c44cec54a9baa950a1914fdf2",
+    "logits_sha256": "2042ed98e358b4add347f3f1e1471b993012d6c2e57b33c5a1cfd8f8412fbda2",
+    "logits_count": 7900672,
+    "last_logits_head8": [
+      74395,
+      112206,
+      39406,
+      45987,
+      57008,
+      49630,
+      109282,
+      107272
+    ]
+  },
+  "verified_peer_gpus": [
+    {
+      "gpu": "Tesla T4",
+      "sm": "7.5",
+      "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+      "model_digest": "56f95d1e6d815df9a524adfbaaf57b34a56e5d4c44cec54a9baa950a1914fdf2",
+      "model_digest_matches_l4": true,
+      "logits_sha256": "2042ed98e358b4add347f3f1e1471b993012d6c2e57b33c5a1cfd8f8412fbda2",
+      "logits_sha256_matches_l4": true,
+      "last_logits_head8": [
+        74395,
+        112206,
+        39406,
+        45987,
+        57008,
+        49630,
+        109282,
+        107272
+      ],
+      "replay_accepted": true,
+      "replay_ms": 1553.1,
+      "decode_b1_matches_l4": true,
+      "decode_b8_matches_l4": true
+    }
+  ],
+  "all_digests_bit_exact": true,
+  "all_logits_sha256_bit_exact": true,
+  "cross_gpu_replay_accepted": true
+}

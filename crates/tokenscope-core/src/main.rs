@@ -1,7 +1,9 @@
 use std::env;
 use std::fs;
 use std::process;
+use std::time::Instant;
 use tokenscope_core::ts01::verify_ts01_proof_bytes;
+use tokenscope_core::ts02::verify_ts02_bundle_with_digest;
 
 fn json_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
@@ -23,17 +25,83 @@ fn json_escape(s: &str) -> String {
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-    if args.len() < 2 {
-        eprintln!("Usage: tokenscope-verify <path/to/turn.proof>");
-        process::exit(1);
+    let mut path: Option<String> = None;
+    let mut expected_digest: Option<String> = None;
+    let mut allow_legacy_ts01 = false;
+    let mut i = 1usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--expected-digest" => {
+                if i + 1 >= args.len() {
+                    eprintln!("--expected-digest requires a hex digest argument");
+                    process::exit(1);
+                }
+                expected_digest = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--allow-legacy-ts01" => {
+                allow_legacy_ts01 = true;
+                i += 1;
+            }
+            arg if arg.starts_with('-') => {
+                eprintln!("Unknown option: {}", arg);
+                process::exit(1);
+            }
+            arg => {
+                path = Some(arg.to_string());
+                i += 1;
+            }
+        }
     }
-    let bytes = fs::read(&args[1]).unwrap_or_else(|e| {
-        eprintln!("Failed to read {}: {}", args[1], e);
+    let Some(file_path) = path else {
+        eprintln!("Usage: tokenscope-verify <path/to/bundle.ts02b> [--expected-digest <sha256_hex>] [--allow-legacy-ts01]");
+        process::exit(1);
+    };
+    let bytes = fs::read(&file_path).unwrap_or_else(|e| {
+        eprintln!("Failed to read {}: {}", file_path, e);
         process::exit(1);
     });
+
+    if bytes.len() >= 8 && &bytes[..8] == b"TS02B\x00\x00\x01" {
+        let t0 = Instant::now();
+        let r = verify_ts02_bundle_with_digest(&bytes, expected_digest.as_deref());
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let fmt_i32s = |v: &[i32]| -> String {
+            let mut s = String::from("[");
+            for (i, x) in v.iter().enumerate() {
+                if i > 0 { s.push(','); }
+                s.push_str(&x.to_string());
+            }
+            s.push(']');
+            s
+        };
+        println!(
+            "{{\"accepted\":{},\"spec_version\":\"TS02\",\"protocol_status\":\"zero_gap_composed_fp2_ligero_pcs\",\"weight_openings_verified\":{},\"failed_check\":{},\"model_digest\":{},\"prompt_len\":{},\"seq_tokens\":{},\"gen_tokens\":{},\"main_claims_verified\":{},\"inv_claims_verified\":{},\"bundle_kb\":{:.2},\"rust_verify_ms\":{:.2}}}",
+            r.accepted,
+            r.accepted,
+            match &r.failed_check { Some(s) => json_escape(s), None => "null".into() },
+            json_escape(&r.model_digest),
+            r.prompt_len,
+            fmt_i32s(&r.seq_tokens),
+            fmt_i32s(&r.gen_tokens),
+            r.main_claims_verified,
+            r.inv_claims_verified,
+            (bytes.len() as f64) / 1024.0,
+            ms,
+        );
+        process::exit(if r.accepted { 0 } else { 2 });
+    }
+
+    if !allow_legacy_ts01 {
+        println!(
+            "{{\"accepted\":false,\"spec_version\":\"TS01\",\"protocol_status\":\"legacy_rejected_by_default\",\"failed_check\":\"legacy_ts01_rejected_pass_allow_legacy_ts01_flag\"}}"
+        );
+        process::exit(3);
+    }
+
     let r = verify_ts01_proof_bytes(&bytes);
     println!(
-        "{{\"accepted\":{},\"protocol_status\":\"experimental_uncomposed\",\"verification_scope\":\"transcript_sumchecks_and_logups\",\"weight_openings_verified\":false,\"failed_check\":{},\"model_id\":{},\"model_digest\":{},\"n_layers\":{},\"sumchecks_verified\":{},\"logups_verified\":{},\"proof_kb\":{:.2},\"rust_verify_ms\":{:.2}}}",
+        "{{\"accepted\":{},\"spec_version\":\"TS01\",\"protocol_status\":\"experimental_uncomposed\",\"verification_scope\":\"transcript_sumchecks_and_logups\",\"weight_openings_verified\":false,\"failed_check\":{},\"model_id\":{},\"model_digest\":{},\"n_layers\":{},\"sumchecks_verified\":{},\"logups_verified\":{},\"proof_kb\":{:.2},\"rust_verify_ms\":{:.2}}}",
         r.accepted,
         match &r.failed_check { Some(s) => json_escape(s), None => "null".into() },
         json_escape(&r.model_id),
