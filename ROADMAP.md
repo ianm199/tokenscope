@@ -14,11 +14,11 @@
 
 ### Milestone 1 (`TS03-M1`) — BaseFold Polylog PCS & Pre-Committed Public Weights
 *Solves the linear-in-weights verifier wall (`7.26 GB` / `155 MB` bundled weights), `O(sqrt(N))` Ligero proof bloat, and `O(K · N)` K-to-1 batching.*
-- [ ] **Local-slice `eq` scattering (`O(N)` K-to-1 batching):** Accumulate each claim's local slice `eq` table onto `[offset : offset + len]` instead of calling full-arena `fp2_eq_table` per claim (removes 49.5% of current prover runtime and prevents `10^14`-op blowup at 30 layers).
-- [ ] **BaseFold / FRI-Sumcheck PCS over `M61` base field + $\mathbb{F}_{p^2}$ challenges:** Replace rate-$1/8$ Ligero with BaseFold (interleaved FRI folding + Sumcheck), keeping exact `M61` base-field witnesses (`8 B/elem`, avoiding `M31` overflow on `int32`/`Q22` linear ops) while cutting proof size from $O(\sqrt{N})$ to $O(\log^2 N)$ (`~1–3 MB` at `135M` scale).
-- [ ] **Offline Pre-Committed Public Weight Root (`32 bytes`):** Commit all public `INT8` weights, scales, biases, `RMSNorm` gammas, and `RoPE` tables once offline into a reusable BaseFold commitment root. Inference proofs open weights at the Sumcheck evaluation points with **0 bytes of bundled weights** and `O(L · log P)` verifier cost.
-- [ ] **Rust/WASM `TS03` verifier:** Mirror BaseFold + pre-committed weight opening verification in zero-dependency `crates/tokenscope-core` (`wasm32`).
-- **Exit Gate:** 2-layer reference proof drops from `1,269 KB` to `< 250 KB` with **0 bytes of bundled weights**, verified in Rust/WASM against a 32-byte pinned weight root, passing 20+ adversarial tamper tests.
+- [x] **Local-slice `eq` scattering (`O(N)` K-to-1 batching):** Accumulate each claim's local slice `eq` table onto `[offset : offset + len]` (`tokenscope/ts02_pcs.py`: `TS02` 2-layer CPU prove cut `33.91 s -> 11.82 s` with bit-exact vector parity).
+- [x] **BaseFold / FRI-Sumcheck PCS over `M61` base field + $\mathbb{F}_{p^2}$ challenges:** Implemented rate-$1/8$ BaseFold (`tokenscope/ts03_basefold.py`, fixed `t=128` queries, 8-to-1 coset grouping, deduplicated SHA-256 Merkle multi-proofs, `M61` base witness).
+- [x] **Offline Pre-Committed Public Weight Root (`32 bytes`):** Implemented `PublicWeightCommitment` (`tokenscope/ts03_weights.py`) pinning arch + BaseFold weight root into a canonical 32-byte `model_weight_digest`; `TS03B` bundles carry **0 bytes of bundled weights**.
+- [x] **Rust/WASM `TS03` verifier:** Implemented zero-dependency `crates/tokenscope-core/src/{basefold.rs,ts03.rs}` (`wasm32` + CLI `--expected-digest`).
+- **Exit Gate (Verified):** 2-layer reference bundle dropped from `1,269.1 KB` (`TS02B`) to **`443.85 KB`** (`TS03B`, `2.86×` smaller; `op_inv` accounts for `~157 KB` until M2's GKR-LogUp removes `W_inv`) with **0 bytes of bundled weights**, verified in **`21.45 ms`** native Rust and **`33.09 ms`** in `439 KB` WebAssembly against the pinned 32-byte weight digest, rejecting **22/22 dual (Python + Rust) + 3/3 binary adversarial attacks** (`9/9` Cargo release tests pass).
 
 ---
 

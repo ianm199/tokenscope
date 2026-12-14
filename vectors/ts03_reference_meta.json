@@ -1,0 +1,44 @@
+{
+  "spec_version": "TS03",
+  "arch": {
+    "n_layers": 2,
+    "D": 16,
+    "D_ffn": 32,
+    "H": 2,
+    "H_kv": 1,
+    "vocab_size": 32,
+    "rope_max_pos": 64,
+    "bias_mask": 7
+  },
+  "seed": 7,
+  "prompt_tokens": [
+    3,
+    11,
+    5
+  ],
+  "seq_tokens": [
+    3,
+    11,
+    5,
+    12
+  ],
+  "gen_tokens": [
+    12,
+    7
+  ],
+  "pcs_scheme": "BaseFold-RS-M61-Fp2",
+  "pcs_blowup": 8,
+  "pcs_fold_log": 3,
+  "pcs_num_queries": 128,
+  "weight_root": "e325340f499280682dcf42fe2eb0fda56b74238ed586df639c50d8520ff0eaf4",
+  "model_weight_digest": "52c9c140c8b322141a3bf701b3c2f9601e1fd85bc51c6115dc81d17a5f3e6750",
+  "bundled_weight_bytes": 0,
+  "bundle_bytes": 454499,
+  "bundle_kb": 443.85,
+  "main_claims_verified": 1043,
+  "inv_claims_verified": 12,
+  "weight_claims_verified": 53,
+  "offline_weight_commit_s": 0.067,
+  "python_prove_s": 23.59,
+  "python_verify_ms": 1198.75
+}

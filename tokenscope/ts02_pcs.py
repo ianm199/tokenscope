@@ -117,13 +117,98 @@ class LigeroCommitment:
         self.root = self.tree.root
 
     def eval_mle(self, r_vec: list):
-        """Evaluate multilinear extension at r_vec (length log_total, LSB-first)."""
+        """Evaluate multilinear extension at r_vec (length log_total, LSB-first) using sparse boolean support."""
         assert len(r_vec) == self.log_total
-        eq_low = fp2_eq_table(r_vec[: self.log_n])   # [n, 2]
-        eq_high = fp2_eq_table(r_vec[self.log_n :])  # [m, 2]
-        # w_eval[j] = sum_i eq_high[i] * M[i, j]
-        w_eval = _mat_vec_left(eq_high, self.matrix)
-        return _dot_fp2(w_eval, eq_low)
+        return eval_mle_sparse_fp2(self.flat, r_vec)
+
+
+def _sparse_eq_support(r_vec: list):
+    """
+    Exploit exact boolean (0 or 1) coordinates in r_vec (LSB-first).
+    Returns (is_contiguous, base_offset, indices_or_len, eq_vals) where:
+      - If all free bits form a contiguous prefix 0..k-1, is_contiguous=True and
+        indices_or_len = 2^k, with support [base_offset : base_offset + 2^k].
+      - Otherwise is_contiguous=False and indices_or_len is an int64 array of the
+        2^m nonzero global indices.
+    """
+    free_bits = []
+    free_vals = []
+    base_off = 0
+    for b, rv in enumerate(r_vec):
+        if rv == FP2_ZERO:
+            continue
+        elif rv == FP2_ONE:
+            base_off |= (1 << b)
+        else:
+            free_bits.append(b)
+            free_vals.append(rv)
+
+    m = len(free_bits)
+    if m == 0:
+        one = np.zeros((1, 2), dtype=np.uint64)
+        one[0, 0] = 1
+        return True, base_off, 1, one
+
+    eq_small = fp2_eq_table(free_vals)  # [2^m, 2]
+    if free_bits[-1] == m - 1:
+        return True, base_off, 1 << m, eq_small
+
+    # General scattered indices: base_off | sum_j ((idx >> j) & 1) << free_bits[j]
+    idxs = np.full(1 << m, base_off, dtype=np.int64)
+    step = 1
+    for b in free_bits:
+        bit_mask = ((np.arange(1 << m, dtype=np.int64) // step) & 1) << b
+        idxs |= bit_mask
+        step <<= 1
+    return False, base_off, idxs, eq_small
+
+
+def eval_mle_sparse_fp2(flat_fp2: np.ndarray, r_vec: list):
+    """Evaluate multilinear extension of flat_fp2[0..2^d-1] at r_vec in O(2^m) where m = #non-boolean coords."""
+    is_contig, base_off, idx_or_len, eq_small = _sparse_eq_support(r_vec)
+    if is_contig:
+        if idx_or_len == 1:
+            return (int(flat_fp2[base_off, 0]), int(flat_fp2[base_off, 1]))
+        return _dot_fp2(flat_fp2[base_off : base_off + idx_or_len], eq_small)
+    return _dot_fp2(flat_fp2[idx_or_len], eq_small)
+
+
+def eval_mle_sparse_m61(flat_m61: np.ndarray, r_vec: list):
+    """Evaluate multilinear extension of 1D M61 uint64 vector flat_m61[0..2^d-1] at F_{p^2} point r_vec."""
+    is_contig, base_off, idx_or_len, eq_small = _sparse_eq_support(r_vec)
+    if is_contig:
+        if idx_or_len == 1:
+            return (int(flat_m61[base_off]), 0)
+        vals = flat_m61[base_off : base_off + idx_or_len]
+    else:
+        vals = flat_m61[idx_or_len]
+    from tokenscope.ts02_field import _m61_mul_u64_arr
+    p0 = _m61_mul_u64_arr(vals, eq_small[:, 0])
+    p1 = _m61_mul_u64_arr(vals, eq_small[:, 1])
+    return (int(np.sum(p0, dtype=object) % P), int(np.sum(p1, dtype=object) % P))
+
+
+def accumulate_batch_eq_fp2(total_len: int, gammas: list, claims: list) -> np.ndarray:
+    """Compute g_comb(x) = sum_k gamma_k * eq(r_k, x) in O(sum_k 2^{free_bits(r_k)}) time."""
+    g_comb = np.zeros((total_len, 2), dtype=np.uint64)
+    for g_k, (r_k, _) in zip(gammas, claims):
+        g_arr = np.array(g_k, dtype=np.uint64)
+        is_contig, base_off, idx_or_len, eq_small = _sparse_eq_support(r_k)
+        if is_contig:
+            if idx_or_len == 1:
+                cur = (int(g_comb[base_off, 0]), int(g_comb[base_off, 1]))
+                nxt = fp2_add(cur, g_k)
+                g_comb[base_off, 0] = nxt[0]
+                g_comb[base_off, 1] = nxt[1]
+            else:
+                scaled = fp2_arr_mul(eq_small, g_arr)
+                g_comb[base_off : base_off + idx_or_len] = fp2_arr_add(
+                    g_comb[base_off : base_off + idx_or_len], scaled
+                )
+        else:
+            scaled = fp2_arr_mul(eq_small, g_arr)
+            g_comb[idx_or_len] = fp2_arr_add(g_comb[idx_or_len], scaled)
+    return g_comb
 
 
 def _mat_vec_left(u: np.ndarray, mat: np.ndarray) -> np.ndarray:
@@ -238,11 +323,8 @@ def pcs_batch_open(
     assert K >= 1
     gammas = tr.squeeze_fp2_vec(tag + b":batch_gamma", K)
 
-    # Build combined eq vector: g(x) = sum_k gamma_k * eq(r_k, x)
-    g_comb = np.zeros((comm.total_len, 2), dtype=np.uint64)
-    for g_k, (r_k, _) in zip(gammas, claims):
-        eq_k = fp2_eq_table(r_k)
-        g_comb = fp2_arr_add(g_comb, fp2_arr_mul(eq_k, np.array(g_k, dtype=np.uint64)))
+    # Build combined eq vector in O(sum_k |slice_k|): g(x) = sum_k gamma_k * eq(r_k, x)
+    g_comb = accumulate_batch_eq_fp2(comm.total_len, gammas, claims)
 
     batch_polys, r_star, w_star, g_star = _prove_sumcheck_deg2(comm.flat, g_comb, tr, tag + b":k21")
 

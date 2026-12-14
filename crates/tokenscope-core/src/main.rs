@@ -4,6 +4,7 @@ use std::process;
 use std::time::Instant;
 use tokenscope_core::ts01::verify_ts01_proof_bytes;
 use tokenscope_core::ts02::verify_ts02_bundle_with_digest;
+use tokenscope_core::ts03::{verify_ts03_bundle_with_digest, MAGIC_TS03B};
 
 fn json_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
@@ -61,6 +62,39 @@ fn main() {
         eprintln!("Failed to read {}: {}", file_path, e);
         process::exit(1);
     });
+
+    if bytes.len() >= 8 && &bytes[..8] == MAGIC_TS03B {
+        let t0 = Instant::now();
+        let r = verify_ts03_bundle_with_digest(&bytes, expected_digest.as_deref());
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let fmt_i32s = |v: &[i32]| -> String {
+            let mut s = String::from("[");
+            for (i, x) in v.iter().enumerate() {
+                if i > 0 { s.push(','); }
+                s.push_str(&x.to_string());
+            }
+            s.push(']');
+            s
+        };
+        println!(
+            "{{\"accepted\":{},\"spec_version\":\"TS03\",\"protocol_status\":\"zero_weight_basefold_fp2_pcs\",\"bundled_weight_bytes\":{},\"weight_openings_verified\":{},\"failed_check\":{},\"model_weight_digest\":{},\"weight_root\":{},\"prompt_len\":{},\"seq_tokens\":{},\"gen_tokens\":{},\"main_claims_verified\":{},\"inv_claims_verified\":{},\"weight_claims_verified\":{},\"bundle_kb\":{:.2},\"rust_verify_ms\":{:.2}}}",
+            r.accepted,
+            r.bundled_weight_bytes,
+            r.accepted,
+            match &r.failed_check { Some(s) => json_escape(s), None => "null".into() },
+            json_escape(&r.model_weight_digest),
+            json_escape(&r.weight_root),
+            r.prompt_len,
+            fmt_i32s(&r.seq_tokens),
+            fmt_i32s(&r.gen_tokens),
+            r.main_claims_verified,
+            r.inv_claims_verified,
+            r.weight_claims_verified,
+            (bytes.len() as f64) / 1024.0,
+            ms,
+        );
+        process::exit(if r.accepted { 0 } else { 2 });
+    }
 
     if bytes.len() >= 8 && &bytes[..8] == b"TS02B\x00\x00\x01" {
         let t0 = Instant::now();
