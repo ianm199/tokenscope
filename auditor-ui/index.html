@@ -236,14 +236,14 @@
     <div class="brand">
       <div class="dot" id="gpuDot"></div>
       <div>
-        <div class="title">TokenScope — Cryptographic Inference Auditor</div>
+        <div class="title">TokenScope — Deterministic Replay &amp; Experimental TS01 Auditor</div>
         <div class="subtitle" id="gpuSubtitle">Connecting to live NVIDIA L4...</div>
       </div>
     </div>
     <div class="telem">
       <div class="pill-stat"><span class="k">Model</span><span class="v accent" id="tModel">Qwen2.5-1.5B-Instruct (Exact-INT8)</span></div>
       <div class="pill-stat"><span class="k">Public SHA-256</span><span class="v" id="tDigest">loading...</span></div>
-      <div class="pill-stat"><span class="k">Hot-Path Tax</span><span class="v good">0.0%</span></div>
+      <div class="pill-stat"><span class="k">Provider Prove Cost</span><span class="v good">0% (Replay)</span></div>
       <div class="pill-stat"><span class="k">Mode</span><span class="v accent" id="tMode">Connecting...</span></div>
       <div class="pill-stat"><span class="k">GPU Telemetry</span><span class="v" id="tGpu">-- W · --°C</span></div>
       <div class="pill-stat" style="flex-direction:row;align-items:center;gap:10px;">
@@ -256,16 +256,16 @@
 
   <div class="mental-model">
     <div class="mm-card">
-      <div class="mm-title">What This Proves</div>
-      <div class="mm-body">Every token returned came from running <strong>the exact public weights</strong> across all 28 layers (197 matrices, activations, and final token selection) with zero silent quantization, model swaps, LoRA edits, or output tampering.</div>
+      <div class="mm-title">What Replay Verifies (Sound)</div>
+      <div class="mm-body">Deterministic single-pass replay re-executes the exact public <code>INT8</code> weights, scales, biases, <code>RMSNorm</code> gains, and <code>RoPE</code> tables in ~200 ms with <strong>0 soundness error</strong> and <strong>0% provider proving cost</strong>.</div>
     </div>
     <div class="mm-card">
-      <div class="mm-title">How It Costs &lt;1%</div>
-      <div class="mm-body">Exact integer math (<code>int8 &times; int8 &rarr; int32</code>) yields <strong>0-bit identical logits</strong> between token-by-token serving and one parallel replay pass. 99% of traffic runs unhooked; the router audits 1% of turns <strong>after</strong> receiving the answer.</div>
+      <div class="mm-title">0-Bit KV-Cache = Prefill</div>
+      <div class="mm-body">Associative exact integer math (<code>int8 &times; int8 &rarr; int32</code>) yields <strong>0-bit identical logits</strong> between token-by-token decode and one parallel prefill pass, eliminating floating-point rounding drift.</div>
     </div>
     <div class="mm-card">
-      <div class="mm-title">Why Headers Fail</div>
-      <div class="mm-body">A dishonest server can spoof the <code>SHA-256</code> model hash header and still output fluent English. The verifier checks algebraic sumcheck openings against its <strong>own public weights</strong>, catching even 1 flipped weight out of 1.5B.</div>
+      <div class="mm-title">Experimental TS01 Trace Below</div>
+      <div class="mm-body">The 28-layer grid shows our experimental uncomposed <code>TS01</code> Sumcheck/LogUp trace on reference-prover receipts (not sound against a custom malicious prover). The accept/reject verdict is driven by sound deterministic replay.</div>
     </div>
   </div>
 
@@ -280,7 +280,7 @@
       <div class="modes" id="modeBtns">
         <button type="button" class="mode-btn honest active" data-mode="honest" id="m-honest">
           <span class="mt">Honest Provider (Exact-INT8)</span>
-          <span class="ms">Runs exact public weights &middot; 0% serving overhead</span>
+          <span class="ms">Runs exact public weights &middot; 0% provider proving cost</span>
         </button>
         <button type="button" class="mode-btn cheat" data-mode="cheat_int4_l5" id="m-int4">
           <span class="mt">Cheat 1: Silent INT4 (Layer 5)</span>
@@ -314,14 +314,14 @@
       <div class="log-box" id="logBox"></div>
     </div>
 
-    <!-- RIGHT: ZERO-TRUST OPENROUTER AUDITOR -->
+    <!-- RIGHT: DETERMINISTIC REPLAY & TS01 AUDITOR -->
     <div class="col">
       <div class="col-head">
-        <div class="col-title">2. Zero-Trust OpenRouter Auditor</div>
-        <div class="endpoint">POST /v1/audit/prove &rarr; TokenScope Verifier</div>
+        <div class="col-title">2. Independent Auditor (Replay + Experimental TS01 Trace)</div>
+        <div class="endpoint">replay_verify_completion &rarr; 0-bit exact</div>
       </div>
 
-      <button type="button" class="btn-audit" id="auditBtn" disabled>Trigger Unannounced Post-Hoc Audit (Single-Pass Prefill Replay + 28L Proof)</button>
+      <button type="button" class="btn-audit" id="auditBtn" disabled>Run Deterministic Replay Audit + Inspect Experimental TS01 Trace</button>
 
       <div class="verdict" id="verdictBox">
         <div>
@@ -340,17 +340,17 @@
       </div>
 
       <div class="layer-label">
-        <span>Zero-Trust Public-Weight Openings (28 Layers &times; 7 Projections + Scale-Binds + Attention)</span>
-        <span id="layerProgress">0 / 28 layers verified</span>
+        <span>Experimental TS01 Reference-Prover Trace (28 Layers &times; 7 Projections + Scale-Binds)</span>
+        <span id="layerProgress">0 / 28 layers checked</span>
       </div>
       <div class="layer-grid" id="layerGrid"></div>
 
       <div class="receipt">
-        <div class="rbox"><div class="rk">Proof Size</div><div class="rv" id="rKb">—</div></div>
-        <div class="rbox"><div class="rk">Prefill Replay</div><div class="rv" id="rPf">—</div></div>
-        <div class="rbox"><div class="rk">28L Prover</div><div class="rv" id="rPr">—</div></div>
-        <div class="rbox"><div class="rk">Zero-Trust Verify</div><div class="rv" id="rVer">—</div></div>
-        <div class="rbox"><div class="rk">1% Fleet Cost</div><div class="rv good" id="rTax">—</div></div>
+        <div class="rbox"><div class="rk">Replay Audit (Sound)</div><div class="rv good" id="rPf">—</div></div>
+        <div class="rbox"><div class="rk">TS01 Proof Size</div><div class="rv" id="rKb">—</div></div>
+        <div class="rbox"><div class="rk">Exp. TS01 Prover</div><div class="rv" id="rPr">—</div></div>
+        <div class="rbox"><div class="rk">Exp. TS01 GPU Ver.</div><div class="rv" id="rVer">—</div></div>
+        <div class="rbox"><div class="rk">Provider Prove Cost</div><div class="rv good" id="rTax">0% (Replay)</div></div>
       </div>
     </div>
   </div>
@@ -454,10 +454,12 @@
     ["rKb", "rPf", "rPr", "rVer", "rTax"].forEach(id => (document.getElementById(id).textContent = "—"));
   }
 
+  let isReplayMode = false;
   function updateGpu(g) {
     if (!g) return;
     document.getElementById("tGpu").textContent = `${g.power_w} W · ${g.temp_c}°C · ${(g.vram_used_mb/1024).toFixed(1)}/${(g.vram_total_mb/1024).toFixed(0)} GB`;
-    document.getElementById("gpuSubtitle").textContent = `${g.gpu_name} · ${g.gpu_uuid.slice(0, 22)}... · Live HTTP Bridge`;
+    const modeLabel = isReplayMode ? "Archived NVIDIA L4 Session Replay" : "Live NVIDIA L4 HTTP Bridge";
+    document.getElementById("gpuSubtitle").textContent = `${g.gpu_name} · ${g.gpu_uuid.slice(0, 22)}... · ${modeLabel}`;
   }
 
   document.querySelectorAll("#modeBtns .mode-btn").forEach(btn => {
@@ -475,18 +477,20 @@
     document.getElementById("tModel").textContent = `${s.model_id.split("/")[1]} (Exact-INT8 · ${s.n_layers}L)`;
     document.getElementById("tDigest").textContent = s.model_digest.slice(0, 16) + "...";
     const tm = document.getElementById("tMode");
+    isReplayMode = Boolean(s.replay_mode);
     if (s.replay_mode) {
-      tm.textContent = "REPLAY (Archived L4)";
+      tm.textContent = "ARCHIVED L4 REPLAY";
       tm.className = "v warn";
+      if (s.recorded_prompt) document.getElementById("promptInput").value = s.recorded_prompt;
       document.getElementById("promptInput").readOnly = true;
-      document.getElementById("promptInput").title = "Offline replay mode (0 CU): replays the captured L4 session for this prompt.";
+      document.getElementById("promptInput").title = "Static replay mode: displays authentic captured NVIDIA L4 receipts for this prompt.";
     } else {
       tm.textContent = "LIVE L4 GPU";
       tm.className = "v good";
     }
     updateGpu(s.gpu);
-    addLog(`NVIDIA L4 READY (${s.gpu.gpu_uuid.slice(0, 18)}) · loaded ${s.model_id} in ${s.load_s}s`, "ok");
-    addLog(`Public weight commitment SHA-256 = ${s.model_digest.slice(0, 24)}...`, "info");
+    const label = isReplayMode ? "Archived L4 session loaded" : `NVIDIA L4 READY (${s.gpu.gpu_uuid.slice(0, 18)})`;
+    addLog(`${label} · ${s.model_id} · full parameter digest ${s.model_digest.slice(0, 16)}...`, "ok");
     window.__poiReady = true;
   }
 
@@ -497,7 +501,9 @@
     document.getElementById("sendBtn").disabled = true;
     document.getElementById("auditBtn").disabled = true;
     const prompt = document.getElementById("promptInput").value;
-    document.getElementById("respText").textContent = "Generating exact-INT8 tokens on live NVIDIA L4...";
+    document.getElementById("respText").textContent = isReplayMode
+      ? "Loading archived NVIDIA L4 exact-INT8 receipt..."
+      : "Generating exact-INT8 tokens on live NVIDIA L4...";
     addLog(`POST /v1/chat/completions [mode=${activeMode}]`, "info");
     try {
       const d = await apiPostChat({ prompt, max_tokens: 24, mode: activeMode });
@@ -552,10 +558,10 @@
       updateGpu(d.gpu);
 
       document.getElementById("rKb").textContent = `${v.proof_kb} KB`;
-      document.getElementById("rPf").textContent = `${ps.prefill_replay_ms} ms`;
+      document.getElementById("rPf").textContent = d.replay_verdict ? `${d.replay_verdict.replay_ms} ms` : `${ps.prefill_replay_ms} ms`;
       document.getElementById("rPr").textContent = `${ps.prover_crypto_ms} ms`;
       document.getElementById("rVer").textContent = `${v.verify_total_ms} ms`;
-      document.getElementById("rTax").textContent = `${d.fleet_1pct_tax_pct}%`;
+      document.getElementById("rTax").textContent = `0% (Replay)`;
 
       // Stage 1 & 2
       const stH = document.getElementById("st-header");
@@ -597,21 +603,24 @@
         await new Promise(res => setTimeout(res, 90));
         const stA = document.getElementById("st-argmax");
         stA.className = "stage " + (v.argmax_ok ? "pass" : "fail");
-        stA.querySelector(".sv").textContent = v.argmax_ok ? "0 NEG" : `${v.argmax_neg_cnt.toLocaleString()} NEG`;
+        stA.querySelector(".sv").textContent = v.argmax_ok ? "EXACT" : "FAIL (range_u16)";
       }
 
-      if (v.accepted) {
+      const rv = d.replay_verdict;
+      const isAccepted = rv ? rv.accepted : v.accepted;
+      const replayTag = rv ? (rv.accepted ? `Replay: EXACT (${rv.replay_ms} ms)` : `Replay: CAUGHT (${rv.failed_check})`) : "";
+      if (isAccepted) {
         vb.className = "verdict pass";
-        document.getElementById("verdictTitle").textContent = "ACCEPTED — CRYPTOGRAPHICALLY VERIFIED";
-        document.getElementById("verdictDetail").textContent = `28/28 layers · 197/197 public weight folds · 3 global LogUps · 151,936-vocab argmax · proof ${v.proof_kb} KB`;
+        document.getElementById("verdictTitle").textContent = "ACCEPTED — DETERMINISTIC REPLAY MATCHED (0-BIT)";
+        document.getElementById("verdictDetail").textContent = `${replayTag} · Exp. TS01 trace: 28/28 layers (${v.proof_kb} KB)`;
         document.getElementById("verdictTag").textContent = "ACCEPTED";
-        addLog(`VERIFIER ACCEPTED ${lastReqId} (${v.verify_total_ms} ms, ${v.proof_kb} KB, sha256=${v.proof_sha256.slice(0,12)})`, "ok");
+        addLog(`AUDITOR ACCEPTED ${lastReqId} (${replayTag})`, "ok");
       } else {
         vb.className = "verdict fail";
-        document.getElementById("verdictTitle").textContent = "REJECTED — PROVIDER CHEAT CAUGHT";
-        document.getElementById("verdictDetail").textContent = `Failed check: ${v.failed_check}`;
+        document.getElementById("verdictTitle").textContent = "REJECTED — DETERMINISTIC REPLAY CAUGHT CHEAT";
+        document.getElementById("verdictDetail").textContent = `${replayTag}${v.failed_check ? " · Exp. TS01 trace: " + v.failed_check : ""}`;
         document.getElementById("verdictTag").textContent = "REJECTED";
-        addLog(`VERIFIER REJECTED ${lastReqId} -> ${v.failed_check}`, "err");
+        addLog(`AUDITOR REJECTED ${lastReqId} -> ${rv ? rv.failed_check : v.failed_check}`, "err");
       }
       window.__lastVerdict = v;
     } catch (e) {

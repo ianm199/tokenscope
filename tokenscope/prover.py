@@ -1,14 +1,9 @@
 """
-TokenScope Hardened Real-Activation 28-Layer Prover (TS01).
+TokenScope Experimental Uncomposed 28-Layer Sumcheck/LogUp Prover (TS01 Prototype).
 
-Cryptographic guarantees:
-  1. Unbroken residual wiring chain: embed_eval == L0.res_in_eval, and L{l}.res_out_eval == L{l+1}.res_in_eval
-     at ONE shared Fiat-Shamir point (r_ws, r_wd) across the entire 28-layer residual stream!
-  2. Unified MatMul -> Scale-Bind: every projection's Requantize Scale-Bind evaluates at the EXACT SAME
-     (r_row, r_col) as its MatMul Sumcheck AND feeds exact 16-bit remainder limbs into global range_u16 LogUp!
-  3. Zero trusted scalar flags: argmax non-negativity across all 151,936 vocab entries is proven via
-     exact 16-bit limb decomposition gap = hi * 65536 + lo fed into the global range_u16 LogUp!
-  4. GPU-native eq_table construction for fast proving.
+IMPORTANT: TS01 is an experimental, uncomposed prototype that does not yet perform full
+backward GKR activation wiring across layers or bind gen_tokens to logits inside the
+transcript. For sound verification today, use tokenscope.replay_auditor.replay_verify_completion.
 """
 import time
 import cupy as cp

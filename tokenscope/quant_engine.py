@@ -272,22 +272,49 @@ def exact_rmsnorm_q14(x_q14: torch.Tensor, gamma_q14: torch.Tensor, lut_inv_rms:
     return out_q14
 
 
-def sample_deterministic_i32(logits_row_q14: torch.Tensor, lut_exp_q14: torch.Tensor, client_seed: bytes, step_idx: int, temp_q10: int = 0) -> int:
+def sample_deterministic_i32(
+    logits_row_q14: torch.Tensor,
+    lut_exp_q14: torch.Tensor,
+    client_seed: bytes,
+    step_idx: int,
+    temp_q10: int = 0,
+    top_p_q14: int = 16384,
+) -> int:
     """
-    Deterministic TS01 token sampling (works for both T=0 greedy and T>0 random sampling!):
-      - temp_q10 == 0: exact argmax
-      - temp_q10 > 0: scaled integer softmax via public exp_q14 LUT + SHA-256(client_seed || step_idx)
-        counter PRNG + exact integer CDF inverse transform! 0-bit identical across all hardware!
+    Deterministic token sampling for greedy (temp_q10 == 0) and seeded non-greedy decoding:
+      - temp_q10 == 0: exact argmax (lowest token ID breaks ties deterministically).
+      - temp_q10 > 0: exact integer exp_q14 weights, optional integer top_p_q14 nucleus
+        filtering (16384 == 1.0), SHA-256(b"TS01-SAMPLE:" || client_seed || u32_le(step_idx))
+        counter PRNG, and exact integer CDF selection.
     """
     if temp_q10 <= 0:
         return int(torch.argmax(logits_row_q14).item())
-    # diff_q12 = ((max_logit - logit) * 256) // temp_q10   (since logit is Q14, temp is Q10 -> (Q14/Q10)*2^8 = Q12!)
     max_l = logits_row_q14.amax()
     diff_q12 = torch.clamp(((max_l - logits_row_q14).to(torch.int64) * 256) // int(temp_q10), 0, LUT_SIZE - 1)
     weights = lut_exp_q14[diff_q12].to(torch.int64)
     total = int(weights.sum().item())
     if total <= 0:
         return int(torch.argmax(logits_row_q14).item())
+
+    if 0 < top_p_q14 < Q_SCALE:
+        # Exact deterministic integer nucleus filtering (stable descending sort breaks ties by token ID)
+        sorted_w, sorted_idx = torch.sort(weights, descending=True, stable=True)
+        cum_w = torch.cumsum(sorted_w, dim=0)
+        threshold = (total * int(top_p_q14) + Q_SCALE - 1) // Q_SCALE
+        # Keep prefix up to and including the first token reaching threshold
+        k = int(torch.searchsorted(cum_w, threshold, right=False).item()) + 1
+        k = max(1, min(k, int(sorted_w.numel())))
+        keep_w = sorted_w[:k]
+        keep_idx = sorted_idx[:k]
+        keep_total = int(keep_w.sum().item())
+        h = hashlib.sha256(b"TS01-SAMPLE:" + client_seed + struct.pack("<I", step_idx)).digest()
+        u64 = struct.unpack("<Q", h[:8])[0]
+        target = int(u64 % keep_total)
+        cdf = torch.cumsum(keep_w, dim=0)
+        pos = int(torch.searchsorted(cdf, target, right=True).item())
+        pos = min(pos, k - 1)
+        return int(keep_idx[pos].item())
+
     h = hashlib.sha256(b"TS01-SAMPLE:" + client_seed + struct.pack("<I", step_idx)).digest()
     u64 = struct.unpack("<Q", h[:8])[0]
     target = int(u64 % total)
@@ -321,13 +348,11 @@ def apply_exact_rope_q14(x_q14: torch.Tensor, cos_q14: torch.Tensor, sin_q14: to
 
 class ExactInt8QwenModel:
     """
-    Deterministic exact-INT8 Qwen2.5 Transformer with public weights, optional weight-only
-    SmoothQuant channel balancing (smooth_alpha), fast __dp4a KV-cache decode, and bit-exact
-    single-pass causal prefill replay.
+    Deterministic exact-INT8 Qwen2.5 Transformer with full parameter commitment (model_digest),
+    fast __dp4a KV-cache decode, and 0-bit identical single-pass causal prefill replay.
     """
-    def __init__(self, hf_model, max_seq_len=1024, smooth_alpha: float = 0.0, device="cuda"):
+    def __init__(self, hf_model, max_seq_len=1024, device="cuda"):
         self.device = device
-        self.smooth_alpha = float(smooth_alpha)
         cfg = hf_model.config
         self.model_id = getattr(cfg, "_name_or_path", "unknown")
         self.n_layers = cfg.num_hidden_layers
@@ -351,61 +376,49 @@ class ExactInt8QwenModel:
 
         self.layers = []
         hasher = hashlib.sha256()
-        hasher.update(f"TS01:{self.n_layers}:{self.D}:{self.D_ffn}:{self.H}:{self.H_kv}:{self.vocab_size}:{SHIFT_W}:{self.smooth_alpha:.2f}".encode())
+        hasher.update(f"TS01:{self.n_layers}:{self.D}:{self.D_ffn}:{self.H}:{self.H_kv}:{self.vocab_size}:{SHIFT_W}:{self.rope_theta:.1f}".encode())
         for k in ("inv_rms_q14", "silu_q9", "exp_q14", "id_u16"):
             hasher.update(self.luts[k].cpu().numpy().tobytes())
+        rope_prefix = min(1024, max_seq_len)
+        hasher.update(self.cos_q14[:rope_prefix].cpu().numpy().tobytes())
+        hasher.update(self.sin_q14[:rope_prefix].cpu().numpy().tobytes())
         hasher.update(self.embed_q14.cpu().numpy().tobytes())
 
         for l_idx in range(self.n_layers):
             blk = hf_model.model.layers[l_idx]
             ld = {}
 
-            # Optional deterministic weight-only SmoothQuant folding into input_layernorm & QKV (zero calibration set!)
             in_g = blk.input_layernorm.weight.detach().float()
             post_g = blk.post_attention_layernorm.weight.detach().float()
-            if self.smooth_alpha > 0.0:
-                w_qkv_max = torch.maximum(
-                    torch.maximum(blk.self_attn.q_proj.weight.detach().float().abs().amax(dim=0),
-                                  blk.self_attn.k_proj.weight.detach().float().abs().amax(dim=0)),
-                    blk.self_attn.v_proj.weight.detach().float().abs().amax(dim=0),
-                ).clamp(min=1e-4)
-                s_attn = (w_qkv_max / w_qkv_max.mean()).pow(-self.smooth_alpha).clamp(0.25, 4.0)
-                in_g = in_g * s_attn
-                w_gu_max = torch.maximum(
-                    blk.mlp.gate_proj.weight.detach().float().abs().amax(dim=0),
-                    blk.mlp.up_proj.weight.detach().float().abs().amax(dim=0),
-                ).clamp(min=1e-4)
-                s_mlp = (w_gu_max / w_gu_max.mean()).pow(-self.smooth_alpha).clamp(0.25, 4.0)
-                post_g = post_g * s_mlp
-            else:
-                s_attn = None
-                s_mlp = None
-
             ld["in_ln_gamma"] = torch.round(in_g * Q_SCALE).to(torch.int32).to(device).contiguous()
             ld["post_ln_gamma"] = torch.round(post_g * Q_SCALE).to(torch.int32).to(device).contiguous()
+            hasher.update(ld["in_ln_gamma"].cpu().numpy().tobytes())
+            hasher.update(ld["post_ln_gamma"].cpu().numpy().tobytes())
 
-            for pname, mod, col_inv_scale in [
-                ("q_proj", blk.self_attn.q_proj, s_attn),
-                ("k_proj", blk.self_attn.k_proj, s_attn),
-                ("v_proj", blk.self_attn.v_proj, s_attn),
-                ("o_proj", blk.self_attn.o_proj, None),
-                ("gate_proj", blk.mlp.gate_proj, s_mlp),
-                ("up_proj", blk.mlp.up_proj, s_mlp),
-                ("down_proj", blk.mlp.down_proj, None),
+            for pname, mod in [
+                ("q_proj", blk.self_attn.q_proj),
+                ("k_proj", blk.self_attn.k_proj),
+                ("v_proj", blk.self_attn.v_proj),
+                ("o_proj", blk.self_attn.o_proj),
+                ("gate_proj", blk.mlp.gate_proj),
+                ("up_proj", blk.mlp.up_proj),
+                ("down_proj", blk.mlp.down_proj),
             ]:
                 w_src = mod.weight.detach()
-                if col_inv_scale is not None:
-                    w_src = w_src.float() / col_inv_scale.unsqueeze(0)
                 wi8, mw = quantize_weight_per_channel(w_src)
                 del w_src
                 ld[f"{pname}_w"] = wi8.to(device)
                 ld[f"{pname}_mw"] = mw.to(device)
-                if mod.bias is not None:
-                    ld[f"{pname}_b"] = torch.round(mod.bias.detach().float() * Q_SCALE).to(torch.int32).to(device).contiguous()
-                else:
-                    ld[f"{pname}_b"] = None
                 hasher.update(wi8.cpu().numpy().tobytes())
                 hasher.update(mw.cpu().numpy().tobytes())
+                if mod.bias is not None:
+                    b_q14 = torch.round(mod.bias.detach().float() * Q_SCALE).to(torch.int32).to(device).contiguous()
+                    ld[f"{pname}_b"] = b_q14
+                    hasher.update(b"\x01")
+                    hasher.update(b_q14.cpu().numpy().tobytes())
+                else:
+                    ld[f"{pname}_b"] = None
+                    hasher.update(b"\x00")
                 mod.weight = None
                 if mod.bias is not None:
                     mod.bias = None
@@ -416,6 +429,7 @@ class ExactInt8QwenModel:
 
         torch.cuda.empty_cache()
         self.final_ln_gamma = torch.round(hf_model.model.norm.weight.detach().float() * Q_SCALE).to(torch.int32).to(device).contiguous()
+        hasher.update(self.final_ln_gamma.cpu().numpy().tobytes())
         lm_w, lm_mw = quantize_weight_per_channel(hf_model.lm_head.weight, chunk_rows=32768)
         self.lm_head_w = lm_w.to(device)
         self.lm_head_mw = lm_mw.to(device)
@@ -555,18 +569,25 @@ class ExactInt8QwenModel:
         return logits_q14, new_kv, trace
 
     @torch.no_grad()
-    def generate_greedy(self, prompt_ids: torch.Tensor, max_new_tokens: int = 48, client_seed: bytes = b"", temp_q10: int = 0):
+    def generate_greedy(
+        self,
+        prompt_ids: torch.Tensor,
+        max_new_tokens: int = 48,
+        client_seed: bytes = b"",
+        temp_q10: int = 0,
+        top_p_q14: int = 16384,
+    ):
         logits, kv, _ = self.forward_tokens(prompt_ids, kv_cache=None, record_trace=False)
         gen_tokens = []
         decode_logits = []
-        next_tok = sample_deterministic_i32(logits[-1], self.luts["exp_q14"], client_seed, 0, temp_q10)
+        next_tok = sample_deterministic_i32(logits[-1], self.luts["exp_q14"], client_seed, 0, temp_q10, top_p_q14)
         gen_tokens.append(next_tok)
         decode_logits.append(logits[-1].clone())
 
         for step_i in range(1, max_new_tokens):
             t_in = torch.tensor([next_tok], device=self.device, dtype=torch.long)
             logits, kv, _ = self.forward_tokens(t_in, kv_cache=kv, record_trace=False)
-            next_tok = sample_deterministic_i32(logits[-1], self.luts["exp_q14"], client_seed, step_i, temp_q10)
+            next_tok = sample_deterministic_i32(logits[-1], self.luts["exp_q14"], client_seed, step_i, temp_q10, top_p_q14)
             gen_tokens.append(next_tok)
             decode_logits.append(logits[-1].clone())
 

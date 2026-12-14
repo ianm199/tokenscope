@@ -31,8 +31,8 @@ fs.rmSync(OUT, { recursive: true, force: true });
 ensureDir(OUT);
 fs.writeFileSync(path.join(OUT, ".nojekyll"), "");
 
-// 1. Landing page + OG card + 46s L4 demo video
-for (const fn of ["index.html", "og-card.png", "demo-l4.mp4"]) {
+// 1. Landing page + OG card
+for (const fn of ["index.html", "og-card.png"]) {
   const src = path.join(ROOT, "site", fn);
   if (fs.existsSync(src)) copyFile(src, path.join(OUT, fn));
 }
@@ -56,7 +56,7 @@ for (const fn of ["index.html", "engine.js", "shaders.js", "tokenizer.js"]) {
 // 5. Spec + Golden Vectors
 copyFile(path.join(ROOT, "docs/SPEC.md"), path.join(OUT, "spec/SPEC.md"));
 copyFile(path.join(ROOT, "vectors/golden_v1.json"), path.join(OUT, "spec/golden_v1.json"));
-copyFile(path.join(ROOT, "vectors/result.json"), path.join(OUT, "spec/result.json"));
+copyFile(path.join(ROOT, "vectors/benchmarks_l4.json"), path.join(OUT, "spec/benchmarks_l4.json"));
 
 // 6. Chunk SmolLM2-135M INT8 weights into <=34 MiB parts for GitHub Pages
 const modelSrc = path.join(ROOT, "webgpu/model");

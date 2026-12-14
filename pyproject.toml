@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tokenscope"
 version = "0.1.0"
-description = "Cryptographic Proof-of-Inference for public-weight LLMs (exact-INT8 engine, 28-layer F_{2^61-1} prover, zero-trust verifier, vLLM seam, and WebGPU demo)"
+description = "Deterministic exact-INT8 LLM replay auditing and experimental F_{2^61-1} Sumcheck/LogUp proof tooling"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
@@ -15,8 +15,13 @@ dependencies = [
     "transformers>=4.44",
 ]
 
-[project.scripts]
-tokenscope-verify = "tokenscope.cli:main"
+[project.optional-dependencies]
+cuda = [
+    "cupy-cuda12x>=13.0",
+]
 
-[project.entry-points."vllm.general_plugins"]
-tokenscope = "tokenscope.vllm_plugin:register"
+[project.scripts]
+tokenscope-verify-gpu = "tokenscope.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["tokenscope*"]

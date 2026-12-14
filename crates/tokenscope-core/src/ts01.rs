@@ -1,10 +1,19 @@
-//! Zero-dependency TS01 binary proof parser, canonical public LUT builder, and cryptographic verifier.
+//! Zero-dependency TS01 binary parser, canonical public LUT builder, and experimental
+//! uncomposed transcript/LogUp verifier.
+//!
+//! IMPORTANT: TS01 checks Sumcheck transcripts, residual wiring sums, Scale-Bind limb
+//! identities, and LogUp RHS sums independently without full GKR backward activation
+//! chaining or GPU weight openings. It is NOT sound against a custom malicious prover
+//! (see `test_known_ts01_uncomposed_all_zero_forgery`). For sound verification today,
+//! use deterministic exact-INT8 single-pass replay (`tokenscope/replay_auditor.py`).
 
 use crate::m61::*;
+use std::collections::HashMap;
 use std::time::Instant;
 
 const LUT_SIZE: usize = 65536;
 const Q_SCALE: f64 = 16384.0;
+const MAX_LAYERS: usize = 256;
 
 pub struct PublicLuts {
     pub inv_rms_q14: Vec<i32>,
@@ -13,7 +22,6 @@ pub struct PublicLuts {
     pub id_u16: Vec<i32>,
 }
 
-/// Round half to even (matching NumPy np.round exactly!).
 fn np_round_to_i32(x: f64) -> i32 {
     x.round_ties_even() as i32
 }
@@ -48,7 +56,9 @@ pub struct Cursor<'a> {
 impl<'a> Cursor<'a> {
     pub fn new(b: &'a [u8]) -> Self { Self { b, off: 0 } }
     fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
-        if self.off + n > self.b.len() { return Err("unexpected EOF in TS01 proof".into()); }
+        if n > self.b.len().saturating_sub(self.off) {
+            return Err("unexpected EOF in TS01 proof".into());
+        }
         let s = &self.b[self.off..self.off + n];
         self.off += n;
         Ok(s)
@@ -57,6 +67,13 @@ impl<'a> Cursor<'a> {
     fn u16(&mut self) -> Result<u16, String> { Ok(u16::from_le_bytes(self.take(2)?.try_into().unwrap())) }
     fn u32(&mut self) -> Result<u32, String> { Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap())) }
     fn u64(&mut self) -> Result<u64, String> { Ok(u64::from_le_bytes(self.take(8)?.try_into().unwrap())) }
+    fn m61(&mut self, field_name: &str) -> Result<u64, String> {
+        let v = self.u64()?;
+        if v >= P {
+            return Err(format!("non-canonical M61 field element in {}: {} >= P", field_name, v));
+        }
+        Ok(v)
+    }
 }
 
 pub struct SumcheckProof {
@@ -107,24 +124,32 @@ pub struct HeaderMeta {
 }
 
 fn read_sumcheck(c: &mut Cursor) -> Result<SumcheckProof, String> {
-    let claimed_eval = c.u64()?;
-    let fu = c.u64()?;
-    let fv = c.u64()?;
+    let claimed_eval = c.m61("sc.claimed_eval")?;
+    let fu = c.m61("sc.fu")?;
+    let fv = c.m61("sc.fv")?;
     let n_rnd = c.u16()? as usize;
+    if n_rnd > 64 {
+        return Err(format!("sumcheck round count {} exceeds 64", n_rnd));
+    }
     let mut polys = Vec::with_capacity(n_rnd);
     for _ in 0..n_rnd {
-        polys.push((c.u64()?, c.u64()?, c.u64()?));
+        polys.push((c.m61("sc.s0")?, c.m61("sc.s1")?, c.m61("sc.s2")?));
     }
     Ok(SumcheckProof { claimed_eval, fu, fv, polys })
 }
 
 fn read_scale_bind(c: &mut Cursor) -> Result<ScaleBindProof, String> {
-    Ok(ScaleBindProof { num_eval: c.u64()?, q_eval: c.u64()?, rhi_eval: c.u64()?, rlo_eval: c.u64()? })
+    Ok(ScaleBindProof {
+        num_eval: c.m61("sb.num_eval")?,
+        q_eval: c.m61("sb.q_eval")?,
+        rhi_eval: c.m61("sb.rhi_eval")?,
+        rlo_eval: c.m61("sb.rlo_eval")?,
+    })
 }
 
 fn read_logup(c: &mut Cursor) -> Result<LogUpProof, String> {
-    let lhs = c.u64()?;
-    let rhs = c.u64()?;
+    let lhs = c.m61("lu.lhs")?;
+    let rhs = c.m61("lu.rhs")?;
     let mode = c.u8()?;
     let mut nz_idx = Vec::new();
     let mut nz_cnt = Vec::new();
@@ -136,53 +161,208 @@ fn read_logup(c: &mut Cursor) -> Result<LogUpProof, String> {
                 nz_cnt.push(cnt);
             }
         }
-    } else {
+    } else if mode == 0 {
         let n_nz = c.u32()? as usize;
+        if n_nz > LUT_SIZE {
+            return Err(format!("sparse LogUp count {} exceeds {}", n_nz, LUT_SIZE));
+        }
         nz_idx.reserve(n_nz);
         nz_cnt.reserve(n_nz);
-        for _ in 0..n_nz { nz_idx.push(c.u16()?); }
-        for _ in 0..n_nz { nz_cnt.push(c.u32()?); }
+        let mut seen = vec![false; LUT_SIZE];
+        for _ in 0..n_nz {
+            let idx = c.u16()?;
+            if seen[idx as usize] {
+                return Err(format!("duplicate sparse LogUp index {}", idx));
+            }
+            seen[idx as usize] = true;
+            nz_idx.push(idx);
+        }
+        for _ in 0..n_nz {
+            nz_cnt.push(c.u32()?);
+        }
+    } else {
+        return Err(format!("unsupported LogUp mode {}", mode));
     }
     Ok(LogUpProof { lhs, rhs, nz_idx, nz_cnt })
 }
 
-// Tiny zero-dependency JSON field extractor for our canonical flat TS01 header
-fn json_get_str(s: &str, key: &str) -> Result<String, String> {
-    let pat = format!("\"{}\":\"", key);
-    let i = s.find(&pat).ok_or_else(|| format!("missing key {}", key))? + pat.len();
-    let j = s[i..].find('"').ok_or_else(|| format!("unterminated {}", key))?;
-    Ok(s[i..i + j].to_string())
+enum JsonVal {
+    Str(String),
+    Int(i64),
+    IntArr(Vec<i32>),
 }
-fn json_get_usize(s: &str, key: &str) -> Result<usize, String> {
-    let pat = format!("\"{}\":", key);
-    let i = s.find(&pat).ok_or_else(|| format!("missing key {}", key))? + pat.len();
-    let rest = &s[i..];
-    let end = rest.find(|ch: char| !ch.is_ascii_digit()).unwrap_or(rest.len());
-    rest[..end].parse::<usize>().map_err(|e| format!("bad int {}: {}", key, e))
-}
-fn json_get_i32_arr(s: &str, key: &str) -> Result<Vec<i32>, String> {
-    let pat = format!("\"{}\":[", key);
-    let i = s.find(&pat).ok_or_else(|| format!("missing arr {}", key))? + pat.len();
-    let j = s[i..].find(']').ok_or_else(|| format!("unterminated arr {}", key))?;
-    let body = &s[i..i + j];
-    if body.is_empty() { return Ok(vec![]); }
-    body.split(',').map(|x| x.trim().parse::<i32>().map_err(|e| format!("bad i32 in {}: {}", key, e))).collect()
+
+/// Strict zero-dependency JSON parser for flat TS01 header objects.
+/// Rejects duplicate keys, trailing garbage, and malformed values so Rust and Python never disagree.
+fn parse_flat_json_object(s: &str) -> Result<HashMap<String, JsonVal>, String> {
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    let skip_ws = |i: &mut usize| {
+        while *i < bytes.len() && matches!(bytes[*i], b' ' | b'\t' | b'\n' | b'\r') {
+            *i += 1;
+        }
+    };
+    let parse_str = |i: &mut usize| -> Result<String, String> {
+        if *i >= bytes.len() || bytes[*i] != b'"' {
+            return Err("expected JSON string".into());
+        }
+        *i += 1;
+        let mut out = String::new();
+        while *i < bytes.len() {
+            let b = bytes[*i];
+            *i += 1;
+            if b == b'"' {
+                return Ok(out);
+            }
+            if b == b'\\' {
+                if *i >= bytes.len() { return Err("unterminated escape".into()); }
+                let esc = bytes[*i];
+                *i += 1;
+                match esc {
+                    b'"' => out.push('"'),
+                    b'\\' => out.push('\\'),
+                    b'/' => out.push('/'),
+                    b'n' => out.push('\n'),
+                    b't' => out.push('\t'),
+                    b'r' => out.push('\r'),
+                    _ => return Err("unsupported JSON string escape".into()),
+                }
+            } else {
+                out.push(b as char);
+            }
+        }
+        Err("unterminated JSON string".into())
+    };
+    let parse_i64 = |i: &mut usize| -> Result<i64, String> {
+        let start = *i;
+        if *i < bytes.len() && bytes[*i] == b'-' { *i += 1; }
+        let d_start = *i;
+        while *i < bytes.len() && bytes[*i].is_ascii_digit() { *i += 1; }
+        if *i == d_start { return Err("expected JSON integer".into()); }
+        s[start..*i].parse::<i64>().map_err(|e| format!("bad JSON integer: {}", e))
+    };
+
+    skip_ws(&mut i);
+    if i >= bytes.len() || bytes[i] != b'{' { return Err("header must start with '{'".into()); }
+    i += 1;
+    let mut map = HashMap::new();
+    skip_ws(&mut i);
+    if i < bytes.len() && bytes[i] == b'}' {
+        i += 1;
+        skip_ws(&mut i);
+        if i != bytes.len() { return Err("trailing bytes after JSON header".into()); }
+        return Ok(map);
+    }
+    loop {
+        skip_ws(&mut i);
+        let key = parse_str(&mut i)?;
+        if map.contains_key(&key) {
+            return Err(format!("duplicate JSON header key: {}", key));
+        }
+        skip_ws(&mut i);
+        if i >= bytes.len() || bytes[i] != b':' { return Err("expected ':' in JSON header".into()); }
+        i += 1;
+        skip_ws(&mut i);
+        if i >= bytes.len() { return Err("unexpected EOF in JSON header".into()); }
+        let val = match bytes[i] {
+            b'"' => JsonVal::Str(parse_str(&mut i)?),
+            b'[' => {
+                i += 1;
+                let mut arr = Vec::new();
+                skip_ws(&mut i);
+                if i < bytes.len() && bytes[i] == b']' {
+                    i += 1;
+                } else {
+                    loop {
+                        skip_ws(&mut i);
+                        let n = parse_i64(&mut i)?;
+                        let v32 = i32::try_from(n).map_err(|_| "i32 overflow in header array".to_string())?;
+                        arr.push(v32);
+                        skip_ws(&mut i);
+                        if i < bytes.len() && bytes[i] == b',' {
+                            i += 1;
+                        } else if i < bytes.len() && bytes[i] == b']' {
+                            i += 1;
+                            break;
+                        } else {
+                            return Err("expected ',' or ']' in JSON array".into());
+                        }
+                    }
+                }
+                JsonVal::IntArr(arr)
+            }
+            _ => JsonVal::Int(parse_i64(&mut i)?),
+        };
+        map.insert(key, val);
+        skip_ws(&mut i);
+        if i < bytes.len() && bytes[i] == b',' {
+            i += 1;
+        } else if i < bytes.len() && bytes[i] == b'}' {
+            i += 1;
+            break;
+        } else {
+            return Err("expected ',' or '}' in JSON header".into());
+        }
+    }
+    skip_ws(&mut i);
+    if i != bytes.len() { return Err("trailing characters after JSON header".into()); }
+    Ok(map)
 }
 
 fn parse_header(json_str: &str) -> Result<HeaderMeta, String> {
-    Ok(HeaderMeta {
-        model_id: json_get_str(json_str, "model_id")?,
-        model_digest: json_get_str(json_str, "model_digest")?,
-        n_layers: json_get_usize(json_str, "n_layers")?,
-        hidden_size: json_get_usize(json_str, "hidden_size")?,
-        intermediate_size: json_get_usize(json_str, "intermediate_size")?,
-        num_heads: json_get_usize(json_str, "num_heads")?,
-        num_kv_heads: json_get_usize(json_str, "num_kv_heads")?,
-        vocab_size: json_get_usize(json_str, "vocab_size")?,
-        seq_tokens: json_get_i32_arr(json_str, "seq_tokens")?,
-        gen_tokens: json_get_i32_arr(json_str, "gen_tokens")?,
-        claimed_max_logits: json_get_i32_arr(json_str, "claimed_max_logits")?,
-    })
+    let mut map = parse_flat_json_object(json_str)?;
+    let get_str = |m: &mut HashMap<String, JsonVal>, k: &str| -> Result<String, String> {
+        match m.remove(k) {
+            Some(JsonVal::Str(s)) => Ok(s),
+            _ => Err(format!("missing or invalid string key {}", k)),
+        }
+    };
+    let get_usize = |m: &mut HashMap<String, JsonVal>, k: &str| -> Result<usize, String> {
+        match m.remove(k) {
+            Some(JsonVal::Int(v)) if v >= 0 => usize::try_from(v).map_err(|_| format!("overflow {}", k)),
+            _ => Err(format!("missing or invalid uint key {}", k)),
+        }
+    };
+    let get_arr = |m: &mut HashMap<String, JsonVal>, k: &str| -> Result<Vec<i32>, String> {
+        match m.remove(k) {
+            Some(JsonVal::IntArr(a)) => Ok(a),
+            _ => Err(format!("missing or invalid array key {}", k)),
+        }
+    };
+
+    let meta = HeaderMeta {
+        model_id: get_str(&mut map, "model_id")?,
+        model_digest: get_str(&mut map, "model_digest")?,
+        n_layers: get_usize(&mut map, "n_layers")?,
+        hidden_size: get_usize(&mut map, "hidden_size")?,
+        intermediate_size: get_usize(&mut map, "intermediate_size")?,
+        num_heads: get_usize(&mut map, "num_heads")?,
+        num_kv_heads: get_usize(&mut map, "num_kv_heads")?,
+        vocab_size: get_usize(&mut map, "vocab_size")?,
+        seq_tokens: get_arr(&mut map, "seq_tokens")?,
+        gen_tokens: get_arr(&mut map, "gen_tokens")?,
+        claimed_max_logits: get_arr(&mut map, "claimed_max_logits")?,
+    };
+
+    if meta.n_layers == 0 || meta.n_layers > MAX_LAYERS {
+        return Err(format!("invalid n_layers: {} (must be in 1..={})", meta.n_layers, MAX_LAYERS));
+    }
+    if meta.hidden_size == 0 || meta.intermediate_size == 0 || meta.num_heads == 0 || meta.num_kv_heads == 0 || meta.vocab_size == 0 {
+        return Err("zero model dimension in header".into());
+    }
+    if meta.hidden_size > 65536 || meta.intermediate_size > 262144 || meta.vocab_size > 1_048_576 {
+        return Err("model dimension exceeds safe verifier allocation bound".into());
+    }
+    if meta.hidden_size % meta.num_heads != 0 {
+        return Err("hidden_size not divisible by num_heads".into());
+    }
+    if meta.seq_tokens.is_empty() || meta.gen_tokens.is_empty() || meta.seq_tokens.len() > 65536 || meta.gen_tokens.len() > 65536 {
+        return Err("empty or oversized seq_tokens/gen_tokens".into());
+    }
+    if meta.claimed_max_logits.len() != meta.gen_tokens.len() {
+        return Err("claimed_max_logits length mismatch".into());
+    }
+    Ok(meta)
 }
 
 fn bits_len(n: usize) -> usize {
@@ -214,17 +394,20 @@ fn verify_sc(sc: &SumcheckProof, tr: &mut FiatShamirTranscript, tag: &str, m_bit
     Ok(())
 }
 
-/// Computes exact LogUp RHS sum_t m_t / (alpha - (t + beta * tab[t])) mod P using Montgomery batch inversion!
-fn eval_logup_rhs(nz_idx: &[u16], nz_cnt: &[u32], tab: &[i32], alpha: u64, beta: u64) -> u64 {
+/// Computes exact LogUp RHS sum_t m_t / (alpha - (t + beta * tab[t])) mod P using Montgomery batch inversion.
+/// Returns Err if any denominator hits 0 mod P instead of silently returning 0.
+fn eval_logup_rhs(nz_idx: &[u16], nz_cnt: &[u32], tab: &[i32], alpha: u64, beta: u64) -> Result<u64, String> {
     let n = nz_idx.len();
-    if n == 0 { return 0; }
+    if n == 0 { return Ok(0); }
     let mut dens = Vec::with_capacity(n);
     for &t in nz_idx {
         let tv = i32_m61(tab[t as usize]);
         let d = sub_m61(alpha, add_m61(t as u64, mul_m61(beta, tv)));
+        if d == 0 {
+            return Err(format!("logup_zero_denominator at index {}", t));
+        }
         dens.push(d);
     }
-    // Montgomery batch inversion: 1 single mod-inverse for all n terms!
     let mut pref = Vec::with_capacity(n);
     let mut acc = 1u64;
     for &d in &dens {
@@ -239,7 +422,7 @@ fn eval_logup_rhs(nz_idx: &[u16], nz_cnt: &[u32], tab: &[i32], alpha: u64, beta:
         inv_acc = mul_m61(inv_acc, dens[i]);
         sum = add_m61(sum, mul_m61(nz_cnt[i] as u64, inv_di));
     }
-    sum
+    Ok(sum)
 }
 
 pub struct VerifyReport {
@@ -273,12 +456,14 @@ pub fn verify_ts01_proof_bytes(data: &[u8]) -> VerifyReport {
     let hdr_str = match std::str::from_utf8(hdr_bytes) { Ok(s) => s, Err(e) => return fail(e.to_string(), "".into(), "".into(), 0) };
     let meta = match parse_header(hdr_str) { Ok(m) => m, Err(e) => return fail(e, "".into(), "".into(), 0) };
 
-    let embed_eval = match c.u64() { Ok(v) => v, Err(e) => return fail(e, meta.model_id, meta.model_digest, meta.n_layers) };
+    let embed_eval = match c.m61("embed_eval") { Ok(v) => v, Err(e) => return fail(e, meta.model_id, meta.model_digest, meta.n_layers) };
     let mut layers = Vec::with_capacity(meta.n_layers);
     for _ in 0..meta.n_layers {
-        let (r_in, o_e, d_e, r_out) = match (c.u64(), c.u64(), c.u64(), c.u64()) {
+        let (r_in, o_e, d_e, r_out) = match (c.m61("res_in"), c.m61("o_eval"), c.m61("down_eval"), c.m61("res_out")) {
             (Ok(a), Ok(b), Ok(cc), Ok(d)) => (a, b, cc, d),
-            _ => return fail("truncated layer header".into(), meta.model_id, meta.model_digest, meta.n_layers),
+            (Err(e), _, _, _) | (_, Err(e), _, _) | (_, _, Err(e), _) | (_, _, _, Err(e)) => {
+                return fail(e, meta.model_id, meta.model_digest, meta.n_layers)
+            }
         };
         let mut linears = Vec::with_capacity(7);
         let mut scale_binds = Vec::with_capacity(7);
@@ -290,7 +475,9 @@ pub fn verify_ts01_proof_bytes(data: &[u8]) -> VerifyReport {
         }
         let (qk, pv_hi, pv_lo) = match (read_sumcheck(&mut c), read_sumcheck(&mut c), read_sumcheck(&mut c)) {
             (Ok(a), Ok(b), Ok(cc)) => (a, b, cc),
-            _ => return fail("truncated attn sumcheck".into(), meta.model_id, meta.model_digest, meta.n_layers),
+            (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => {
+                return fail(e, meta.model_id, meta.model_digest, meta.n_layers)
+            }
         };
         layers.push(LayerProof { res_in_eval: r_in, o_eval: o_e, down_eval: d_e, res_out_eval: r_out, linears, scale_binds, attn_qk: qk, attn_pv_hi: pv_hi, attn_pv_lo: pv_lo });
     }
@@ -300,15 +487,16 @@ pub fn verify_ts01_proof_bytes(data: &[u8]) -> VerifyReport {
     let lu_silu = match read_logup(&mut c) { Ok(v) => v, Err(e) => return fail(e, meta.model_id, meta.model_digest, meta.n_layers) };
     let lu_exp = match read_logup(&mut c) { Ok(v) => v, Err(e) => return fail(e, meta.model_id, meta.model_digest, meta.n_layers) };
     let lu_rng = match read_logup(&mut c) { Ok(v) => v, Err(e) => return fail(e, meta.model_id, meta.model_digest, meta.n_layers) };
-    let (am_logits, am_max, am_hi, am_lo) = match (c.u64(), c.u64(), c.u64(), c.u64()) {
+    let (am_logits, am_max, am_hi, am_lo) = match (c.m61("am_logits"), c.m61("am_max"), c.m61("am_hi"), c.m61("am_lo")) {
         (Ok(a), Ok(b), Ok(cc), Ok(d)) => (a, b, cc, d),
-        _ => return fail("truncated argmax".into(), meta.model_id, meta.model_digest, meta.n_layers),
+        (Err(e), _, _, _) | (_, Err(e), _, _) | (_, _, Err(e), _) | (_, _, _, Err(e)) => {
+            return fail(e, meta.model_id, meta.model_digest, meta.n_layers)
+        }
     };
     if c.off != data.len() {
         return fail("trailing bytes in TS01 proof".into(), meta.model_id, meta.model_digest, meta.n_layers);
     }
 
-    // Replay SHA-256 Fiat-Shamir transcript from scratch!
     let mut tr = FiatShamirTranscript::new(b"TOKENSCOPE-TS01-M61");
     tr.absorb_bytes(b"model_digest", meta.model_digest.as_bytes());
     tr.absorb_i32s(b"seq_tokens", &meta.seq_tokens);
@@ -395,7 +583,6 @@ pub fn verify_ts01_proof_bytes(data: &[u8]) -> VerifyReport {
         return fail("lm_head:scale_bind_identity_mismatch".into(), meta.model_id, meta.model_digest, meta.n_layers);
     }
 
-    // Verify 151,936-vocab Argmax limb identity + max_eval direct recomputation!
     let sg_bits = bits_len(sg);
     let r_ag = tr.squeeze_vec(b"am:g", sg_bits);
     let r_av = tr.squeeze_vec(b"am:v", v_bits);
@@ -414,7 +601,6 @@ pub fn verify_ts01_proof_bytes(data: &[u8]) -> VerifyReport {
         return fail("argmax_limb_identity_mismatch".into(), meta.model_id, meta.model_digest, meta.n_layers);
     }
 
-    // Independently verify ALL 4 global LogUp RHS sums against canonical public LUTs!
     let luts = build_public_luts();
     for (name, lu, tab) in [
         ("inv_rms", &lu_inv, &luts.inv_rms_q14),
@@ -429,14 +615,20 @@ pub fn verify_ts01_proof_bytes(data: &[u8]) -> VerifyReport {
         tr.absorb_bytes(format!("lu:{}:h_cnt", name).as_bytes(), &cnt_b);
         let alpha = tr.squeeze_m61(format!("lu:{}:alpha", name).as_bytes());
         let beta = tr.squeeze_m61(format!("lu:{}:beta", name).as_bytes());
-        let ver_rhs = eval_logup_rhs(&lu.nz_idx, &lu.nz_cnt, tab, alpha, beta);
+        let ver_rhs = match eval_logup_rhs(&lu.nz_idx, &lu.nz_cnt, tab, alpha, beta) {
+            Ok(v) => v,
+            Err(e) => return fail(e, meta.model_id, meta.model_digest, meta.n_layers),
+        };
         tr.absorb_u64s(format!("lu:{}:res", name).as_bytes(), &[lu.lhs, lu.rhs]);
         if ver_rhs != lu.lhs || lu.lhs != lu.rhs {
             return fail(format!("logup_{}_mismatch", name), meta.model_id, meta.model_digest, meta.n_layers);
         }
     }
 
-    let ver_rng_rhs = eval_logup_rhs(&lu_rng.nz_idx, &lu_rng.nz_cnt, &luts.id_u16, alpha_rng, beta_rng);
+    let ver_rng_rhs = match eval_logup_rhs(&lu_rng.nz_idx, &lu_rng.nz_cnt, &luts.id_u16, alpha_rng, beta_rng) {
+        Ok(v) => v,
+        Err(e) => return fail(e, meta.model_id, meta.model_digest, meta.n_layers),
+    };
     tr.absorb_u64s(b"lu:range_u16", &[lu_rng.lhs, lu_rng.rhs]);
     if ver_rng_rhs != lu_rng.lhs || lu_rng.lhs != lu_rng.rhs {
         return fail("range_u16_logup_violation (scale_overflow_or_argmax_forgery)".into(), meta.model_id, meta.model_digest, meta.n_layers);
@@ -462,9 +654,7 @@ mod tests {
 
     fn sha256_i32_hex(v: &[i32]) -> String {
         let mut h = Sha256::new();
-        for &x in v {
-            h.update(&x.to_le_bytes());
-        }
+        for &x in v { h.update(&x.to_le_bytes()); }
         let d = h.finalize();
         d.iter().map(|b| format!("{:02x}", b)).collect()
     }
@@ -476,6 +666,39 @@ mod tests {
         assert_eq!(sha256_i32_hex(&luts.silu_q9),     "a348deee58c8e70f605a1d1e0593bf2ee3e40157bf01ced0fd3c75ef88463460");
         assert_eq!(sha256_i32_hex(&luts.exp_q14),     "9fbfa4dd3f99381e306e9a9c070a8133a581112fd745c1aa9fd1b9f4f7f89475");
         assert_eq!(sha256_i32_hex(&luts.id_u16),      "4a35a59aabf394adb1d83cda6d3c2e799553e35ba7e4ee55537c8add209532a7");
+    }
+
+    #[test]
+    fn test_parser_rejects_malformed_and_non_canonical_inputs() {
+        // 1. Duplicate JSON header key
+        let dup_hdr = br#"{"model_id":"x","model_id":"y","model_digest":"a","n_layers":1,"hidden_size":8,"intermediate_size":8,"num_heads":2,"num_kv_heads":2,"vocab_size":8,"seq_tokens":[1],"gen_tokens":[1],"claimed_max_logits":[0]}"#;
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"TS01");
+        buf.extend_from_slice(&(dup_hdr.len() as u32).to_le_bytes());
+        buf.extend_from_slice(dup_hdr);
+        let r = verify_ts01_proof_bytes(&buf);
+        assert!(!r.accepted);
+        assert!(r.failed_check.unwrap().contains("duplicate JSON header key"));
+
+        // 2. n_layers == 0 rejected
+        let zero_l = br#"{"model_id":"x","model_digest":"a","n_layers":0,"hidden_size":8,"intermediate_size":8,"num_heads":2,"num_kv_heads":2,"vocab_size":8,"seq_tokens":[1],"gen_tokens":[1],"claimed_max_logits":[0]}"#;
+        let mut buf2 = Vec::new();
+        buf2.extend_from_slice(b"TS01");
+        buf2.extend_from_slice(&(zero_l.len() as u32).to_le_bytes());
+        buf2.extend_from_slice(zero_l);
+        let r2 = verify_ts01_proof_bytes(&buf2);
+        assert!(!r2.accepted);
+        assert!(r2.failed_check.unwrap().contains("invalid n_layers"));
+
+        // 3. Non-canonical field element >= P rejected
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vectors");
+        let honest = std::fs::read(base.join("honest_1.5b.proof")).expect("honest_1.5b.proof missing");
+        let mut non_canon = honest.clone();
+        let hdr_len = u32::from_le_bytes(non_canon[4..8].try_into().unwrap()) as usize;
+        non_canon[8 + hdr_len..16 + hdr_len].copy_from_slice(&P.to_le_bytes());
+        let r3 = verify_ts01_proof_bytes(&non_canon);
+        assert!(!r3.accepted);
+        assert!(r3.failed_check.unwrap().contains("non-canonical M61"));
     }
 
     #[test]
@@ -492,13 +715,54 @@ mod tests {
         let crep = verify_ts01_proof_bytes(&cheat);
         assert!(!crep.accepted, "cheat proof must be rejected");
         assert!(crep.failed_check.as_deref().unwrap_or("").contains("range_u16_logup_violation"));
+    }
 
-        // Corrupt embed_eval (first 8 bytes after TS01 header) -> breaks L0 inter-layer chain!
-        let mut tampered = honest.clone();
-        let hdr_len = u32::from_le_bytes(tampered[4..8].try_into().unwrap()) as usize;
-        tampered[8 + hdr_len] ^= 0x01;
-        let trep = verify_ts01_proof_bytes(&tampered);
-        assert!(!trep.accepted);
-        assert!(trep.failed_check.as_deref().unwrap_or("").contains("L0:inter_layer_chain_broken"));
+    /// Explicitly documents the known TS01 uncomposed soundness gap:
+    /// an all-zero transcript with valid round counts is accepted because TS01 does not
+    /// yet wire backward GKR activations across layers. Deterministic exact-INT8 replay
+    /// (`tokenscope/replay_auditor.py`) is the sound verification path today.
+    #[test]
+    fn test_known_ts01_uncomposed_all_zero_forgery() {
+        let hdr = br#"{"model_id":"forged","model_digest":"00","n_layers":1,"hidden_size":8,"intermediate_size":8,"num_heads":2,"num_kv_heads":2,"vocab_size":8,"seq_tokens":[1,2],"gen_tokens":[999],"claimed_max_logits":[0]}"#;
+        let mut b = Vec::new();
+        b.extend_from_slice(b"TS01");
+        b.extend_from_slice(&(hdr.len() as u32).to_le_bytes());
+        b.extend_from_slice(hdr);
+        b.extend_from_slice(&0u64.to_le_bytes()); // embed_eval = 0
+        // 1 layer: res_in, o, down, res_out = 0
+        for _ in 0..4 { b.extend_from_slice(&0u64.to_le_bytes()); }
+        let push_zero_sc = |buf: &mut Vec<u8>, rounds: u16| {
+            buf.extend_from_slice(&0u64.to_le_bytes()); // claimed_eval
+            buf.extend_from_slice(&0u64.to_le_bytes()); // fu
+            buf.extend_from_slice(&0u64.to_le_bytes()); // fv
+            buf.extend_from_slice(&rounds.to_le_bytes());
+            for _ in 0..rounds {
+                for _ in 0..3 { buf.extend_from_slice(&0u64.to_le_bytes()); }
+            }
+        };
+        // 7 linears (k_bits = 3 for dim 8) + 7 scale_binds
+        for _ in 0..7 {
+            push_zero_sc(&mut b, 3);
+            for _ in 0..4 { b.extend_from_slice(&0u64.to_le_bytes()); }
+        }
+        // attn_qk (d_bits=3), pv_hi (s_bits=1), pv_lo (s_bits=1)
+        push_zero_sc(&mut b, 3);
+        push_zero_sc(&mut b, 1);
+        push_zero_sc(&mut b, 1);
+        // lm_head (d_bits=3) + scale_bind
+        push_zero_sc(&mut b, 3);
+        for _ in 0..4 { b.extend_from_slice(&0u64.to_le_bytes()); }
+        // 4 empty sparse LogUps (lhs=0, rhs=0, mode=0, n_nz=0)
+        for _ in 0..4 {
+            b.extend_from_slice(&0u64.to_le_bytes());
+            b.extend_from_slice(&0u64.to_le_bytes());
+            b.push(0u8);
+            b.extend_from_slice(&0u32.to_le_bytes());
+        }
+        // argmax (4 zeros)
+        for _ in 0..4 { b.extend_from_slice(&0u64.to_le_bytes()); }
+
+        let rep = verify_ts01_proof_bytes(&b);
+        assert!(rep.accepted, "known uncomposed TS01 gap: all-zero forgery passes transcript check");
     }
 }

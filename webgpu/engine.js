@@ -599,8 +599,8 @@ export class WebGPUPoIEngine {
   }
 
   /**
-   * Panel 2: Runs a REAL Public-Weight Full-Layer GPU Sumcheck + LogUp Proof on real SmolLM2-135M Layer weights
-   * over Mersenne-31 (p = 2^31 - 1) in WGSL compute shaders, then runs the INDEPENDENT JavaScript BigInt verifier!
+   * Panel 2: WGSL Sumcheck & LogUp kernel microbenchmark on real SmolLM2-135M weights
+   * using synthetic activations and fixed test challenges (not a standalone cryptographic proof).
    */
   async proveFullLayerM31({ layerIdx = 0, batchM = 128, tamperBit = false } = {}) {
     const dev = this.device;
@@ -930,7 +930,7 @@ export class WebGPUPoIEngine {
 
     const projResults = [];
     for (let i = 0; i < projNames.length; i++) {
-      // Blue v2 soundness fix (Arena 3): run 2 independent parallel M31 challenges (62-bit soundness = 2^-62) on q_proj!
+      // Microbenchmark: run two M31 Sumcheck passes on q_proj and one pass on the remaining 6 projections
       const r1 = await proveMatmul(projNames[i], tamperBit && i === 0, 1);
       if (i === 0) {
         const r2 = await proveMatmul(projNames[i], tamperBit, 2);
@@ -938,15 +938,11 @@ export class WebGPUPoIEngine {
         r1.verifierMs += r2.verifierMs;
         r1.pubWeightOk = r1.pubWeightOk && r2.pubWeightOk;
         r1.allOk = r1.allOk && r2.allOk;
-        r1.soundnessBits = 62;
-      } else {
-        r1.soundnessBits = 31;
       }
       projResults.push(r1);
     }
 
-    // Blue v2 soundness fix (Arena 3): explicit Fixed-Point Requantization Scale-Binding Check
-    // Verifies y_i32 * M_fixed == q_next * 2^16 + rem with -2^15 <= rem < 2^15 (prevents silent scale forgery between layers!)
+    // Synthetic fixed-point requantization kernel benchmark
     const tReq0 = performance.now();
     const nReq = batchM * D;
     const M_fixed = 137;
@@ -988,7 +984,6 @@ export class WebGPUPoIEngine {
       layerIdx,
       batchM,
       tamperBit,
-      soundnessBits: 62,
       totalProverMs,
       totalVerifierMs,
       allOk,

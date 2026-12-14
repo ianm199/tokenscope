@@ -75,6 +75,16 @@ def verify_proof_detailed(model, proof_bytes: bytes, expected_prompt_tokens, exp
         out["failed_check"] = "model_digest_mismatch"
         out["failed_stage"] = "header"
         return out
+    if expected_prompt_tokens is not None:
+        exp_seq = list(expected_prompt_tokens) + list((expected_gen_tokens or proof["gen_tokens"])[:-1])
+        if proof["seq_tokens"] != exp_seq:
+            out["failed_check"] = "prompt_or_seq_tokens_mismatch"
+            out["failed_stage"] = "header"
+            return out
+    if expected_gen_tokens is not None and proof["gen_tokens"] != list(expected_gen_tokens):
+        out["failed_check"] = "gen_tokens_mismatch"
+        out["failed_stage"] = "header"
+        return out
 
     seq_tokens = proof["seq_tokens"]
     gen_tokens = proof["gen_tokens"]
@@ -387,13 +397,18 @@ class DemoState:
                 rec["returned_gen_tokens"],
                 engine=self.engine,
             )
+            from tokenscope.replay_auditor import replay_verify_completion
+            replay_verdict = replay_verify_completion(
+                self.model,
+                rec["prompt_tokens"],
+                rec["returned_gen_tokens"],
+            )
 
-        fleet_1pct_tax = round(1.0 * (p_stats["total_prove_ms"] / max(rec["decode_ms"], 1.0)), 3)
         return {
             "request_id": req_id,
             "mode": mode,
             "prove_stats": p_stats,
-            "fleet_1pct_tax_pct": fleet_1pct_tax,
+            "replay_verdict": replay_verdict,
             "verdict": verdict,
             "gpu": gpu_telemetry(),
         }

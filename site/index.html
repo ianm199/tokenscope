@@ -3,22 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TokenScope — Sub-Second Cryptographic Proof-of-Inference for Public-Weight LLMs</title>
-<meta name="description" content="Sub-second cryptographic Proof-of-Inference (TS01) for public-weight LLMs: 995.7 ms 7B proving, 221.6 ms GPU verify, 7.31 ms pure-Rust CPU verify, 7/7 cheats caught, and live WebGPU demo.">
+<title>TokenScope — Deterministic Exact-INT8 LLM Replay Auditing</title>
+<meta name="description" content="0-bit associative exact-INT8 LLM serving and zero-soundness-error post-hoc replay auditing (197 ms on Qwen2.5-7B, 8/8 attacks caught, 0% provider proving cost), plus experimental TS01 Sumcheck tooling and a live WebGPU demo.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://ianm199.github.io/tokenscope/">
-<meta property="og:title" content="TokenScope — Sub-Second Proof-of-Inference for Public-Weight LLMs">
-<meta property="og:description" content="Exact-INT8 serving, 995.7 ms Qwen2.5-7B proving, 7.31 ms pure-Rust verifier, 7/7 cheats caught, formal paper, and live WebGPU demo.">
+<meta property="og:title" content="TokenScope — Deterministic Exact-INT8 LLM Replay Auditing">
+<meta property="og:description" content="0-bit KV-cache vs prefill parity, 197 ms sound 7B replay auditing (0% provider proving tax), 8/8 live attacks caught, real WikiText-2 benchmarks, formal paper, and live WebGPU demo.">
 <meta property="og:image" content="https://ianm199.github.io/tokenscope/og-card.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="TokenScope — Sub-Second Proof-of-Inference for Public-Weight LLMs">
-<meta name="twitter:description" content="Exact-INT8 serving, 995.7 ms Qwen2.5-7B proving, 7.31 ms pure-Rust verifier, 7/7 cheats caught, formal paper, and live WebGPU demo.">
+<meta name="twitter:title" content="TokenScope — Deterministic Exact-INT8 LLM Replay Auditing">
+<meta name="twitter:description" content="0-bit KV-cache vs prefill parity, 197 ms sound 7B replay auditing (0% provider proving tax), 8/8 live attacks caught, formal paper, and live WebGPU demo.">
 <meta name="twitter:image" content="https://ianm199.github.io/tokenscope/og-card.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
 :root {
   --bg: #fbfaf7; --fg: #181a1f; --muted: #565d68; --line: #e2dfd7; --card: #ffffff; --subtle: #f4f2ec;
-  --accent: #0b726b; --accent-soft: #e0f2f0; --good: #186b45; --good-bg: #dff2e8;
+  --accent: #0b726b; --accent-soft: #e0f2f0; --good: #186b45; --good-bg: #dff2e8; --warn: #8c5c0a; --warn-bg: #f8eed1;
   --display: "Space Grotesk", "Inter", system-ui, sans-serif;
   --body: "Inter", system-ui, -apple-system, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
@@ -26,12 +26,12 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #111317; --fg: #e8e7e2; --muted: #98a0ad; --line: #282c34; --card: #181b21; --subtle: #1e222a;
-    --accent: #4fd1c5; --accent-soft: #123735; --good: #6ed1a0; --good-bg: #143224;
+    --accent: #4fd1c5; --accent-soft: #123735; --good: #6ed1a0; --good-bg: #143224; --warn: #e5be62; --warn-bg: #362c11;
   }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.6 var(--body); }
-.wrap { max-width: 1040px; margin: 0 auto; padding: 36px 20px 76px; display: flex; flex-direction: column; gap: 36px; }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 36px 20px 76px; display: flex; flex-direction: column; gap: 32px; }
 nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 14px; }
 .logo { font: 700 18px var(--display); color: var(--fg); text-decoration: none; display: inline-flex; align-items: center; gap: 9px; }
 .logo-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
@@ -41,15 +41,21 @@ nav { display: flex; align-items: center; justify-content: space-between; gap: 1
 
 .hero { display: flex; flex-direction: column; gap: 14px; }
 .eyebrow { font: 600 11.5px var(--mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
-h1 { font: 700 clamp(1.9rem, 4vw, 2.75rem)/1.12 var(--display); margin: 0; letter-spacing: -0.02em; }
-.lead { font-size: 16.5px; color: var(--muted); max-width: 780px; margin: 0; }
+h1 { font: 700 clamp(1.9rem, 4vw, 2.7rem)/1.12 var(--display); margin: 0; letter-spacing: -0.02em; }
+.lead { font-size: 16px; color: var(--muted); max-width: 820px; margin: 0; }
 
 .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 @media (max-width: 760px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
 .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
 .kpi .k { font: 600 10.5px var(--mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
-.kpi .v { font: 700 26px/1.2 var(--display); color: var(--fg); margin-top: 4px; font-variant-numeric: tabular-nums; }
+.kpi .v { font: 700 25px/1.2 var(--display); color: var(--fg); margin-top: 4px; font-variant-numeric: tabular-nums; }
 .kpi .s { font: 12px var(--mono); color: var(--muted); margin-top: 2px; }
+
+.notice {
+  background: var(--subtle); border: 1px solid var(--line); border-left: 3px solid var(--accent);
+  border-radius: 8px; padding: 14px 18px; font-size: 13.8px; color: var(--muted);
+}
+.notice strong { color: var(--fg); }
 
 .portals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 @media (max-width: 820px) { .portals { grid-template-columns: 1fr; } }
@@ -97,35 +103,39 @@ footer a { color: var(--accent); text-decoration: none; }
   </nav>
 
   <section class="hero">
-    <div class="eyebrow">Protocol Spec TS01 &middot; Exact-INT8 Serving + F<sub>2<sup>61</sup>&minus;1</sub> Sumcheck &amp; LogUp</div>
-    <h1>Cryptographic Proof-of-Inference for Public-Weight LLMs</h1>
+    <div class="eyebrow">Associative Exact-INT8 Serving &middot; Deterministic Replay Auditing &middot; Experimental TS01 Sumcheck</div>
+    <h1>Deterministic Exact-INT8 Replay Auditing for Public-Weight LLMs</h1>
     <p class="lead">
-      TokenScope proves that the tokens returned by an untrusted LLM API came from running the exact public model weights across all 28 layers, 197 matrices, nonlinearities, and 151,936-vocab token selection&mdash;in under 1 second on a single L4 GPU and at 0.19%&ndash;0.31% fleet compute under 1% random post-hoc auditing.
+      Because exact integer matrix multiplication is associative, TokenScope's exact-<code>INT8</code> serving produces <strong>0-bit identical logits</strong> between KV-cache decode and single-pass causal-prefill replay (versus <code>11/640</code> greedy token flips in <code>BF16</code> on <code>Qwen2.5-7B</code>). An auditor holding public weights checks any completed <code>Qwen2.5-7B</code> turn in <strong>202.8&nbsp;ms</strong> (<code>S=64</code>) with <strong>0 soundness error</strong>, <strong>0% provider proving cost</strong>, and <strong>0 proof bytes</strong>&mdash;catching 8/8 weight, bias, <code>RMSNorm</code>, and output-token attacks.
     </p>
   </section>
 
   <section class="kpis">
-    <div class="kpi"><div class="k">Qwen2.5-7B Prove</div><div class="v">995.7 ms</div><div class="s">241 ms replay + 751 ms crypto</div></div>
-    <div class="kpi"><div class="k">GPU Zero-Trust Verify</div><div class="v">221.6 ms</div><div class="s">197 public weight folds (L4)</div></div>
-    <div class="kpi"><div class="k">Pure-Rust CPU Verify</div><div class="v">7.31 ms</div><div class="s">0 crates &middot; 281 sumchecks + 4 LUTs</div></div>
-    <div class="kpi"><div class="k">Adversarial Suite</div><div class="v">7 / 7</div><div class="s">INT4, swap, LoRA, 1-bit, forgery</div></div>
+    <div class="kpi"><div class="k">KV-Cache vs. Prefill</div><div class="v">0 bits</div><div class="s">BF16: 11/640 flips (4.61 L<sub>&infin;</sub>)</div></div>
+    <div class="kpi"><div class="k">7B Replay Audit (S=64)</div><div class="v">202.8 ms</div><div class="s">0% provider proving cost</div></div>
+    <div class="kpi"><div class="k">7B WikiText-2 (1k win.)</div><div class="v">6.16 PPL</div><div class="s">vs. 5.74 BF16 (+7.3%)</div></div>
+    <div class="kpi"><div class="k">Replay Red-Team Suite</div><div class="v">8 / 8</div><div class="s">INT4, 0.5B swap, SGD LoRA, norm</div></div>
   </section>
+
+  <div class="notice">
+    <strong>Honest Architecture Note:</strong> Single-pass deterministic replay auditing (<code>tokenscope/replay_auditor.py</code>) is sound today and beats single-turn public-weight Sumcheck on short turns (<code>S &approx; 52&ndash;64</code>) whenever the auditor holds the weights on GPU (<code>202.8 ms</code> at <code>S=64</code> and <code>219.3 ms</code> at <code>S=52</code> with <code>0</code> soundness error vs. <code>227.3 ms</code> GPU verify + <code>983.6 ms</code> prove for our experimental uncomposed <code>TS01</code> Sumcheck prototype, whose known all-zero forgery is checked into unit tests). The current single-sequence Python/CuPy decode loop runs at <code>5.1&ndash;5.2 tok/s</code> (launch-bound; C++/CUDA Graph kernels are tracked for v0.2). At long contexts (<code>S=1,024</code>, where replay takes <code>3,997 ms</code>) or multi-turn audit batches, full composed GKR (<code>TS02</code>) becomes advantageous.
+  </div>
 
   <section class="portals">
     <a class="portal featured" href="./demo/">
       <div>
         <div class="tag">Interactive &middot; Runs on Your GPU</div>
         <h2>Live Browser WebGPU Demo</h2>
-        <p>Run real 30-layer <code>SmolLM2-135M</code> exact-<code>INT8</code> inference and a 62-bit <code>2&times;M31</code> Sumcheck + GPU LogUp prover directly in Chrome/Edge WebGPU. Toggle a 0.6% covert LoRA cheat and watch Exact-<code>INT8</code> catch 60/60 layers while <code>BF16</code> stays blind.</p>
+        <p>Run real 30-layer <code>SmolLM2-135M</code> exact-<code>INT8</code> linear projections in Chrome/Edge WebGPU. Toggle a 0.6% weight drift cheat and watch Exact-<code>INT8</code> Freivalds catch 60/60 projections while a simulated <code>BF16</code> check stays inside its rounding floor, plus a WGSL Sumcheck kernel microbenchmark.</p>
       </div>
       <div class="cta">Launch WebGPU Demo &rarr;</div>
     </a>
 
     <a class="portal" href="./paper/">
       <div>
-        <div class="tag">Technical Paper &middot; HTML + LaTeX + BibTeX</div>
-        <h2>Formal Paper (TS01)</h2>
-        <p>Full academic paper covering the threat model, exact-<code>INT8</code> associativity, <code>TS01</code> 16-bit limb range proofs, soundness bounds, L4 &amp; Rust evaluation, SmoothQuant falsification, and 18 verified primary citations.</p>
+        <div class="tag">Technical Paper &middot; HTML + PDF + LaTeX</div>
+        <h2>Formal Paper</h2>
+        <p>Full technical paper with archived L4 WikiText-2 benchmarks at 128&ndash;1,024 tokens, replay scaling, 8-attack evaluation, the systems comparison against single-turn Sumcheck, documented <code>TS01</code> uncomposed forgery tests, and 18 verified primary citations.</p>
       </div>
       <div class="cta">Read Formal Paper &rarr;</div>
     </a>
@@ -133,54 +143,50 @@ footer a { color: var(--accent); text-decoration: none; }
     <a class="portal" href="./auditor/">
       <div>
         <div class="tag">Zero GPU Needed &middot; Any Browser</div>
-        <h2>28-Layer Auditor Dashboard</h2>
-        <p>Inspect authentic NVIDIA L4 receipts from <code>Qwen2.5-1.5B-Instruct</code> across honest serving, silent <code>INT4</code> downgrade (L5), deep 1-bit tamper (L17), and last-token forgery with live per-layer verification traces.</p>
+        <h2>Archived L4 Auditor Dashboard</h2>
+        <p>Inspect authentic NVIDIA L4 receipts from <code>Qwen2.5-1.5B-Instruct</code> across honest serving, silent <code>INT4</code> downgrade (L5), deep 1-bit tamper (L17), and last-token forgery with full parameter digest and per-layer traces.</p>
       </div>
-      <div class="cta">Open 28-Layer Auditor &rarr;</div>
+      <div class="cta">Open Auditor Dashboard &rarr;</div>
     </a>
   </section>
 
   <section class="grid2">
     <div class="card">
-      <h3>Pure-Rust Zero-Dependency Verifier CLI</h3>
-      <p>Verify real L4-generated <code>TS01</code> transcripts, all 281 Sumchecks, and all 4 canonical LogUp tables on any CPU in ~7 ms (the GPU verifier additionally checks all 197 public weight openings).</p>
-      <pre>cd crates/tokenscope-core
-cargo test --release
-cargo run --release -- ../../vectors/honest_1.5b.proof
-cargo run --release -- ../../vectors/cheat_last_token_1.5b.proof</pre>
+      <h3>Sound Deterministic Replay Auditor CLI</h3>
+      <p>Verify the full golden vector turn against public weights on an auditor GPU with 0 soundness error and 0 proof bytes.</p>
+      <pre>pip install -e ".[cuda]"
+python3 -c '
+import json, subprocess, sys
+g = json.load(open("vectors/golden_v1.json"))
+sys.exit(subprocess.call([sys.executable, "tokenscope/cli.py",
+  "--model", g["model_id"],
+  "--expected-prompt-json", json.dumps(g["prompt_tokens"]),
+  "--expected-gen-json", json.dumps(g["gen_tokens_t0"])]))
+'</pre>
     </div>
     <div class="card">
-      <h3>Zero-Fork Out-of-Tree vLLM Plugin</h3>
-      <p>Registers via <code>vllm.general_plugins</code> for stock vLLM with 0-bit continuous batching parity (<code>B=1..16</code>) and out-of-band <code>/v1/audit/prove</code>.</p>
-      <pre>pip install -e .
-vllm serve Qwen/Qwen2.5-7B-Instruct \
-  --quantization tokenscope_int8</pre>
+      <h3>Experimental TS01 Pure-Rust Parser &amp; Tests</h3>
+      <p>Zero external Cargo crates; validates canonical LUT hashes, strict field/JSON bounds, and documents the known uncomposed all-zero forgery.</p>
+      <pre>cd crates/tokenscope-core
+cargo test --release
+cargo run --release -- ../../vectors/honest_1.5b.proof</pre>
     </div>
-  </section>
-
-  <section class="card" style="padding:20px;">
-    <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-      <h3 style="margin:0;">46-Second End-to-End Live NVIDIA L4 Demo Video (No WebGPU Required)</h3>
-      <span style="font:12px var(--mono);color:var(--muted);">Qwen2.5-1.5B-Instruct &middot; Honest + INT4 + 1-Bit + Output Forgery</span>
-    </div>
-    <video controls playsinline preload="metadata" style="width:100%;border-radius:8px;border:1px solid var(--line);background:#000;">
-      <source src="./demo-l4.mp4" type="video/mp4">
-    </video>
   </section>
 
   <section>
-    <h3 style="font:600 15px var(--display);margin:0 0 10px;">Live 7-Attack Adversarial Matrix (Spoofed SHA-256 Digest Headers)</h3>
+    <h3 style="font:600 15px var(--display);margin:0 0 10px;">Deterministic Replay Red-Team Matrix (Qwen2.5-1.5B, Archived in vectors/benchmarks_l4.json)</h3>
     <div style="overflow-x:auto;">
       <table>
-        <thead><tr><th>Attack</th><th>Target</th><th>Caught By</th><th>Exact TS01 Failure</th></tr></thead>
+        <thead><tr><th>Attack</th><th>Modification</th><th>Replay Detection (0-Bit Exact)</th></tr></thead>
         <tbody>
-          <tr><td>Silent INT4 downgrade</td><td>L5 gate_proj</td><td>Public-weight Sumcheck</td><td class="g">L5:gate_proj:public_weight_mismatch</td></tr>
-          <tr><td>Checkpoint swap</td><td>L0 q_proj</td><td>Public-weight Sumcheck</td><td class="g">L0:q_proj:public_weight_mismatch</td></tr>
-          <tr><td>1-step covert LoRA</td><td>L10 up_proj</td><td>Public-weight Sumcheck</td><td class="g">L10:up_proj:public_weight_mismatch</td></tr>
-          <tr><td>Deep 1-bit tamper</td><td>L17 down_proj[0,0]</td><td>Public-weight Sumcheck</td><td class="g">L17:down_proj:public_weight_mismatch</td></tr>
-          <tr><td>Last-token forgery</td><td>Honest W, 1 edited token</td><td>16-bit limb range_u16 LogUp</td><td class="g">range_u16_logup_violation (GPU &amp; Rust)</td></tr>
-          <tr><td>Broken residual wire</td><td>Forged L13 res_in_eval</td><td>28-layer residual chain</td><td class="g">L13:inter_layer_chain_broken</td></tr>
-          <tr><td>Forged Scale-Bind limb</td><td>Forged L7 o_proj rem</td><td>Algebraic Scale-Bind check</td><td class="g">L7:o_proj:scale_bind_identity_mismatch</td></tr>
+          <tr><td>1. Silent INT4 downgrade</td><td>L5 gate_proj quantized to 4-bit steps</td><td class="g">token_mismatch_at_pos_0 (211.8 ms)</td></tr>
+          <tr><td>2. Real checkpoint swap</td><td>Served real Qwen2.5-0.5B-Instruct</td><td class="g">token_mismatch_at_pos_0 (210.9 ms)</td></tr>
+          <tr><td>3. Real 1-step SGD LoRA</td><td>1 backprop step, rank-4 on L10 up_proj (max &Delta; = 9e-5)</td><td class="g">token_mismatch_at_pos_0 (210.7 ms)</td></tr>
+          <tr><td>4. Deep 1-bit tamper</td><td>Single element L17 down_proj[0,0] += 1</td><td class="g">token_mismatch_at_pos_21 (211.2 ms)</td></tr>
+          <tr><td>5. Bias tamper</td><td>L5 q_proj_b += 1000</td><td class="g">token_mismatch_at_pos_0 (210.3 ms)</td></tr>
+          <tr><td>6. RMSNorm gain tamper</td><td>final_ln_gamma.zero_()</td><td class="g">token_mismatch_at_pos_0 (212.4 ms)</td></tr>
+          <tr><td>7. Last-token forgery</td><td>Honest weights, alter final token (pos 31)</td><td class="g">token_mismatch_at_pos_31 (211.9 ms)</td></tr>
+          <tr><td>8. Seeded T=0.7 top_p=0.9 forgery</td><td>Honest weights, alter final sampled token</td><td class="g">token_mismatch_at_pos_23 (222.9 ms)</td></tr>
         </tbody>
       </table>
     </div>

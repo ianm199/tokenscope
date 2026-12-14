@@ -1,14 +1,32 @@
 """
-TokenScope Binary Proof Format (TS01) — Zero-Pickle, Zero-Compression-Dependency Wire Format.
+TokenScope Binary Proof Format (TS01 — Experimental Uncomposed Sumcheck/LogUp Prototype).
 
-Designed for byte-exact parsing across Python, Rust (tokenscope-core CLI & WASM), and JS.
-Zero trusted scalar flags: every range check and argmax check is backed by real 16-bit limb LogUps.
+Strict zero-pickle, zero-compression-dependency little-endian wire format.
+Rejects non-canonical field elements (>= 2^61 - 1), malformed headers, unknown LogUp modes,
+duplicate sparse indices, and trailing bytes without relying on Python assertions.
 """
 import json
 import struct
 import numpy as np
 
 MAGIC = b"TS01"
+P = (1 << 61) - 1
+LUT_SIZE = 65536
+
+
+def _chk_m61(val: int, name: str) -> int:
+    if val >= P:
+        raise ValueError(f"Non-canonical M61 field element in {name}: {val} >= P")
+    return val
+
+
+def _json_no_dup_pairs(pairs):
+    out = {}
+    for k, v in pairs:
+        if k in out:
+            raise ValueError(f"Duplicate JSON header key: {k}")
+        out[k] = v
+    return out
 
 
 def pack_sumcheck(sc: dict) -> bytes:
@@ -20,23 +38,38 @@ def pack_sumcheck(sc: dict) -> bytes:
 
 
 def unpack_sumcheck(mv: memoryview, off: int):
+    if off + 26 > len(mv):
+        raise ValueError("Truncated Sumcheck header")
     claimed_eval, fu, fv, n_rnd = struct.unpack_from("<QQQH", mv, off)
+    _chk_m61(claimed_eval, "sc.claimed_eval")
+    _chk_m61(fu, "sc.fu")
+    _chk_m61(fv, "sc.fv")
     off += 26
+    if off + n_rnd * 24 > len(mv):
+        raise ValueError("Truncated Sumcheck rounds")
     polys = []
     for _ in range(n_rnd):
         s0, s1, s2 = struct.unpack_from("<QQQ", mv, off)
+        _chk_m61(s0, "sc.s0")
+        _chk_m61(s1, "sc.s1")
+        _chk_m61(s2, "sc.s2")
         off += 24
         polys.append((s0, s1, s2))
     return {"claimed_eval": claimed_eval, "fu": fu, "fv": fv, "polys": polys}, off
 
 
 def pack_scale_bind(sb: dict) -> bytes:
-    """Hardened Scale-Bind: 4 field evals (num_eval, q_eval, rhi_eval, rlo_eval). Zero trusted flags!"""
     return struct.pack("<QQQQ", sb["num_eval"], sb["q_eval"], sb["rhi_eval"], sb["rlo_eval"])
 
 
 def unpack_scale_bind(mv: memoryview, off: int):
+    if off + 32 > len(mv):
+        raise ValueError("Truncated Scale-Bind")
     num_e, q_e, rhi_e, rlo_e = struct.unpack_from("<QQQQ", mv, off)
+    _chk_m61(num_e, "sb.num_eval")
+    _chk_m61(q_e, "sb.q_eval")
+    _chk_m61(rhi_e, "sb.rhi_eval")
+    _chk_m61(rlo_e, "sb.rlo_eval")
     return {"num_eval": num_e, "q_eval": q_e, "rhi_eval": rhi_e, "rlo_eval": rlo_e}, off + 32
 
 
@@ -44,28 +77,46 @@ def pack_logup(lu: dict) -> bytes:
     nz_idx = np.asarray(lu["nz_idx"], dtype="<u2")
     nz_cnt = np.asarray(lu["nz_cnt"], dtype="<u4")
     if nz_idx.size >= 40000:
-        dense = np.zeros(65536, dtype="<u4")
+        dense = np.zeros(LUT_SIZE, dtype="<u4")
         dense[nz_idx] = nz_cnt
         return struct.pack("<QQB", lu["lhs"], lu["rhs"], 1) + dense.tobytes()
     return struct.pack("<QQBI", lu["lhs"], lu["rhs"], 0, int(nz_idx.size)) + nz_idx.tobytes() + nz_cnt.tobytes()
 
 
 def unpack_logup(mv: memoryview, off: int):
+    if off + 17 > len(mv):
+        raise ValueError("Truncated LogUp header")
     lhs, rhs, mode = struct.unpack_from("<QQB", mv, off)
+    _chk_m61(lhs, "lu.lhs")
+    _chk_m61(rhs, "lu.rhs")
     off += 17
     if mode == 1:
-        dense = np.frombuffer(mv[off : off + 65536 * 4], dtype="<u4").copy()
-        off += 65536 * 4
+        need = LUT_SIZE * 4
+        if off + need > len(mv):
+            raise ValueError("Truncated dense LogUp table")
+        dense = np.frombuffer(mv[off : off + need], dtype="<u4").copy()
+        off += need
         nz_idx = np.nonzero(dense)[0].astype(np.uint16)
         nz_cnt = dense[nz_idx].astype(np.uint32)
-    else:
+    elif mode == 0:
+        if off + 4 > len(mv):
+            raise ValueError("Truncated sparse LogUp count")
         n_nz = struct.unpack_from("<I", mv, off)[0]
         off += 4
+        if n_nz > LUT_SIZE:
+            raise ValueError(f"Sparse LogUp count {n_nz} exceeds {LUT_SIZE}")
         idx_b = n_nz * 2
+        cnt_b = n_nz * 4
+        if off + idx_b + cnt_b > len(mv):
+            raise ValueError("Truncated sparse LogUp payload")
         nz_idx = np.frombuffer(mv[off : off + idx_b], dtype="<u2").copy()
         off += idx_b
-        nz_cnt = np.frombuffer(mv[off : off + n_nz * 4], dtype="<u4").copy()
-        off += n_nz * 4
+        nz_cnt = np.frombuffer(mv[off : off + cnt_b], dtype="<u4").copy()
+        off += cnt_b
+        if nz_idx.size > 0 and np.unique(nz_idx).size != nz_idx.size:
+            raise ValueError("Duplicate indices in sparse LogUp table")
+    else:
+        raise ValueError(f"Unsupported LogUp encoding mode: {mode}")
     return {"lhs": lhs, "rhs": rhs, "nz_idx": nz_idx, "nz_cnt": nz_cnt}, off
 
 
@@ -109,19 +160,37 @@ def serialize_proof(proof: dict) -> bytes:
 
 def deserialize_proof(data: bytes) -> dict:
     mv = memoryview(data)
-    if bytes(mv[:4]) != MAGIC:
+    if len(mv) < 8 or bytes(mv[:4]) != MAGIC:
         raise ValueError("Invalid TS01 magic header")
     hdr_len = struct.unpack_from("<I", mv, 4)[0]
     off = 8
-    meta = json.loads(bytes(mv[off : off + hdr_len]).decode("utf-8"))
+    if off + hdr_len > len(mv):
+        raise ValueError("Truncated TS01 header")
+    meta = json.loads(bytes(mv[off : off + hdr_len]).decode("utf-8"), object_pairs_hook=_json_no_dup_pairs)
     off += hdr_len
 
-    embed_eval = struct.unpack_from("<Q", mv, off)[0]
+    n_layers = int(meta.get("n_layers", 0))
+    if n_layers <= 0 or n_layers > 256:
+        raise ValueError(f"Invalid n_layers: {n_layers}")
+    if len(meta.get("seq_tokens", [])) == 0 or len(meta.get("gen_tokens", [])) == 0:
+        raise ValueError("Empty seq_tokens or gen_tokens")
+    if len(meta.get("claimed_max_logits", [])) != len(meta["gen_tokens"]):
+        raise ValueError("claimed_max_logits length mismatch")
+
+    if off + 8 > len(mv):
+        raise ValueError("Truncated embed_eval")
+    embed_eval = _chk_m61(struct.unpack_from("<Q", mv, off)[0], "embed_eval")
     off += 8
 
     layers = []
-    for _ in range(meta["n_layers"]):
+    for _ in range(n_layers):
+        if off + 32 > len(mv):
+            raise ValueError("Truncated layer residual header")
         res_in_eval, o_eval, down_eval, res_out_eval = struct.unpack_from("<QQQQ", mv, off)
+        _chk_m61(res_in_eval, "res_in_eval")
+        _chk_m61(o_eval, "o_eval")
+        _chk_m61(down_eval, "down_eval")
+        _chk_m61(res_out_eval, "res_out_eval")
         off += 32
         linears = {}
         scale_binds = {}
@@ -149,9 +218,16 @@ def deserialize_proof(data: bytes) -> dict:
     for k in ("inv_rms", "silu", "exp", "range_u16"):
         global_logups[k], off = unpack_logup(mv, off)
 
+    if off + 32 > len(mv):
+        raise ValueError("Truncated argmax section")
     logits_eval, max_eval, hi_eval, lo_eval = struct.unpack_from("<QQQQ", mv, off)
+    _chk_m61(logits_eval, "am.logits_eval")
+    _chk_m61(max_eval, "am.max_eval")
+    _chk_m61(hi_eval, "am.hi_eval")
+    _chk_m61(lo_eval, "am.lo_eval")
     off += 32
-    assert off == len(data), f"Trailing bytes in proof: {off} != {len(data)}"
+    if off != len(data):
+        raise ValueError(f"Trailing bytes in proof: {off} != {len(data)}")
 
     return {
         **meta,

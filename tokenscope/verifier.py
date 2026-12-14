@@ -1,13 +1,11 @@
 """
-TokenScope Hardened Zero-Trust Standalone Verifier (TS01).
+TokenScope Experimental Uncomposed Sumcheck/LogUp Verifier (TS01 Prototype).
 
-Uses GPU-native eq_table construction (cuts 7B verification from 847 ms down to ~100 ms!),
-checks the unbroken 28-layer residual chain (embed == L0.in, L{l}.out == L{l+1}.in),
-checks all 197 public weight openings against verifier's OWN public weights,
-checks all 197 Scale-Bind algebraic identities (num == q*2^22 + rhi*65536 + rlo),
-checks 151,936-vocab argmax limb decomposition (max - logits == hi*65536 + lo),
-and independently recomputes all 4 global LogUp RHS sums (including the 16-bit limb range_u16 proof
-with ZERO trusted scalar flags!).
+IMPORTANT: TS01 checks Sumcheck transcripts, public weight openings, residual sums,
+Scale-Bind limb identities, and LogUp RHS values independently, without full GKR
+backward activation chaining across layers. It is NOT sound against a custom malicious
+prover (for example, an all-zero witness with valid fv passes). For sound verification
+today, use tokenscope.replay_auditor.replay_verify_completion.
 """
 import time
 import cupy as cp
@@ -57,13 +55,15 @@ def verify_proof(model, proof_bytes: bytes, expected_prompt_tokens=None, expecte
         return {"accepted": False, "failed_check": f"deserialize_error: {e}", "proof_kb": round(len(proof_bytes) / 1024.0, 2)}
 
     if proof["model_digest"] != model.model_digest:
-        return {"accepted": False, "failed_check": "model_digest_mismatch", "proof_kb": round(len(proof_bytes) / 1024.0, 2)}
+        return {"accepted": False, "protocol_status": "experimental_uncomposed", "failed_check": "model_digest_mismatch", "proof_kb": round(len(proof_bytes) / 1024.0, 2)}
+    if len(proof["layers"]) != model.n_layers:
+        return {"accepted": False, "protocol_status": "experimental_uncomposed", "failed_check": "layer_count_mismatch", "proof_kb": round(len(proof_bytes) / 1024.0, 2)}
     if expected_prompt_tokens is not None:
         exp_seq = list(expected_prompt_tokens) + list((expected_gen_tokens or proof["gen_tokens"])[:-1])
         if proof["seq_tokens"] != exp_seq:
-            return {"accepted": False, "failed_check": "prompt_or_seq_tokens_mismatch", "proof_kb": round(len(proof_bytes) / 1024.0, 2)}
+            return {"accepted": False, "protocol_status": "experimental_uncomposed", "failed_check": "prompt_or_seq_tokens_mismatch", "proof_kb": round(len(proof_bytes) / 1024.0, 2)}
     if expected_gen_tokens is not None and proof["gen_tokens"] != list(expected_gen_tokens):
-        return {"accepted": False, "failed_check": "gen_tokens_mismatch", "proof_kb": round(len(proof_bytes) / 1024.0, 2)}
+        return {"accepted": False, "protocol_status": "experimental_uncomposed", "failed_check": "gen_tokens_mismatch", "proof_kb": round(len(proof_bytes) / 1024.0, 2)}
 
     seq_tokens = proof["seq_tokens"]
     gen_tokens = proof["gen_tokens"]
@@ -223,6 +223,7 @@ def verify_proof(model, proof_bytes: bytes, expected_prompt_tokens=None, expecte
     total_ms = (time.perf_counter() - t0) * 1000.0
     return {
         "accepted": True,
+        "protocol_status": "experimental_uncomposed",
         "failed_check": None,
         "n_layers_verified": model.n_layers,
         "projections_verified": model.n_layers * 7 + 1,

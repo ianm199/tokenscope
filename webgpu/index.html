@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TokenScope — Live Proof-of-Inference in WebGPU (SmolLM2-135M Exact INT8)</title>
-<meta name="description" content="Run real 30-layer SmolLM2-135M exact-INT8 inference and a 62-bit Sumcheck + GPU LogUp prover directly in your browser via WebGPU.">
+<title>TokenScope — Live WebGPU Exact-INT8 Inference &amp; Freivalds Demo (SmolLM2-135M)</title>
+<meta name="description" content="Run real 30-layer SmolLM2-135M exact-INT8 inference with live Freivalds weight verification directly in your browser via WebGPU.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://ianm199.github.io/tokenscope/demo/">
-<meta property="og:title" content="TokenScope — Live WebGPU Proof-of-Inference Demo">
-<meta property="og:description" content="Toggle a 0.6% covert LoRA cheat on your own GPU and watch Exact-INT8 catch 60/60 layers while BF16 stays blind.">
+<meta property="og:title" content="TokenScope — Live WebGPU Exact-INT8 Demo">
+<meta property="og:description" content="Toggle a 0.6% weight drift cheat on your own GPU and watch Exact-INT8 Freivalds catch 60/60 projections while a simulated BF16 check stays inside its rounding floor.">
 <meta property="og:image" content="https://ianm199.github.io/tokenscope/og-card.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://ianm199.github.io/tokenscope/og-card.png">
@@ -141,44 +141,44 @@ td.b { color: var(--bad); font-weight: 600; }
       <a href="https://github.com/ianm199/tokenscope" style="color:var(--muted);text-decoration:none;">GitHub</a>
     </div>
   </nav>
-  <p class="meta">TokenScope · Live Browser WebGPU Demo · SmolLM2-135M-Instruct (Exact INT8) · 62-Bit 2×M31 WGSL Shaders</p>
-  <h1>TokenScope: Cryptographic Weight X-Ray in Your Browser</h1>
+  <p class="meta">TokenScope · Live Browser WebGPU Demo · SmolLM2-135M-Instruct (Exact-INT8 Linear Projections) · WGSL Kernel Benchmark</p>
+  <h1>TokenScope: Live Exact-INT8 Inference &amp; Weight Audit in Your Browser</h1>
   <div class="status-bar">
-    <span id="gpu-status">Initializing WebGPU &amp; loading 135 MB INT8 weights...</span>
+    <span id="gpu-status">Initializing WebGPU &amp; loading 129 MB INT8 weights...</span>
     <span class="badge blue" id="gpu-badge">LOADING</span>
   </div>
   <div id="nowebgpu-banner" class="card warn" style="display:none;gap:6px;">
     <div class="k">WebGPU Unavailable in This Browser</div>
-    <p style="margin:0;font-size:13.5px;line-height:1.5;">This live browser prover executes <code>SmolLM2-135M</code> and <code>2&times;M31</code> Sumcheck + LogUp shaders directly on your GPU via WebGPU. Open this page in Chrome 113+, Edge 113+, Arc, or Brave with hardware acceleration enabled, or run the standalone Rust CPU verifier (<code>tokenscope-verify</code>) on recorded <code>TS01</code> proofs.</p>
+    <p style="margin:0;font-size:13.5px;line-height:1.5;">This live browser demo executes <code>SmolLM2-135M</code> directly on your GPU via WebGPU. Open this page in Chrome 113+, Edge 113+, Arc, or Brave with hardware acceleration enabled, or inspect the archived L4 audit dashboard on the <a href="../auditor/" style="color:var(--accent);">Auditor page</a>.</p>
   </div>
   <div class="mm-grid">
     <div class="mm-card">
-      <div class="k">What This Proves</div>
-      <p class="p">Your GPU ran the <strong>exact public weights</strong> of 30-layer <code>SmolLM2-135M</code> with zero silent quantization, model swaps, or covert LoRA weight edits.</p>
+      <div class="k">Panel 1 · Live Exact-INT8 Freivalds</div>
+      <p class="p">Runs real 30-layer <code>SmolLM2-135M</code> on your GPU and checks all <strong>60 Q/V linear projections</strong> modulo <code>2^31 - 1</code> using Web Crypto random vectors. Toggle <strong>CHEAT</strong> to inject 0.6% &plusmn;1 weight drift: Exact-INT8 flags <strong>60/60 projections</strong> (0/60 when honest) while the simulated <code>BF16</code> check stays inside its rounding floor.</p>
     </div>
     <div class="mm-card">
-      <div class="k">Panel 1 · Exact-INT8 vs BF16</div>
-      <p class="p">Toggle <strong>CHEAT</strong> to inject a tiny 0.6% &plusmn;1 weight drift. Output stays fluent and <code>BF16</code> stays blind inside rounding noise, while <strong>Exact-INT8 catches 60/60 layers</strong> (0/60 when honest).</p>
+      <div class="k">Panel 2 · WGSL Kernel Microbenchmark</div>
+      <p class="p">Benchmarks WGSL Mersenne-31 Sumcheck and LogUp shader speed on synthetic inputs with fixed test challenges and checks the public weight opening on <code>q_proj</code>. It is a kernel throughput benchmark, not a standalone cryptographic proof.</p>
     </div>
     <div class="mm-card">
-      <div class="k">Panel 2 · 62-Bit Layer Proof</div>
-      <p class="p">Runs a full <code>2&times; M31</code> Sumcheck + GPU LogUp (<code>SiLU</code>, <code>Softmax</code>, <code>RMSNorm</code>) + Scale-Bind proof on your GPU, checked independently in JS against public weights.</p>
+      <div class="k">Full-Model Auditing (CUDA)</div>
+      <p class="p">In the full CUDA <code>tokenscope</code> package, every layer (including <code>RMSNorm</code>, <code>RoPE</code>, <code>SiLU</code>, and attention) runs in exact integer arithmetic so single-pass deterministic prefill replay verifies every weight, bias, norm gain, and token with zero soundness error.</p>
     </div>
   </div>
   <div class="confirm-box">
     <div class="confirm-col yes">
-      <h3>What This Confirms</h3>
+      <h3>What This Browser Demo Shows</h3>
       <ul>
-        <li><strong>Here in the browser (Panels 1 &amp; 2):</strong> Confirms that the exact public <code>INT8</code> weights were executed on your GPU for the audited projections and for Layer 0 end-to-end.</li>
-        <li><strong>In the full 28-layer system (<code>tokenscope</code>):</strong> Chains <code>prompt embeddings &rarr; all 28 layers &rarr; lm_head &rarr; 151,936-vocab argmax</code>. That proves <strong>the exact tokens you received</strong> came from those weights — running honest weights in the background and handing back a different answer fails <code>argmax_violation</code>.</li>
+        <li><strong>Panel 1 (Live Freivalds):</strong> Runs real <code>SmolLM2-135M</code> INT8 linear weights on your GPU and demonstrates why exact integer matrix products have a zero noise floor compared to a simulated <code>BF16</code> check.</li>
+        <li><strong>Panel 2 (WGSL Microbenchmark):</strong> Measures browser GPU shader speed for Sumcheck and LogUp reduction kernels and demonstrates public weight opening sensitivity on <code>q_proj</code>.</li>
       </ul>
     </div>
     <div class="confirm-col scope">
-      <h3>Boundaries &amp; Scope</h3>
+      <h3>Exact Scope &amp; Limitations</h3>
       <ul>
-        <li><strong>Single-layer vs full-model:</strong> Panel 2 proves Layer 0 in-browser to keep browser RAM light; chaining all 28 layers + <code>argmax</code> is required to lock the final returned text.</li>
-        <li><strong>Sampling temperature:</strong> Greedy decode (<code>T=0</code>) locks the exact token string; random sampling (<code>T&gt;0</code>) locks the logits and needs a shared seed to prevent cherry-picking.</li>
-        <li><strong>Spare hardware:</strong> Proving your answer came from exact public weights leaves open whether the provider also ran separate jobs on other GPUs.</li>
+        <li><strong>Browser f32 ops:</strong> For browser simplicity, Panel 1 runs <code>RMSNorm</code> and softmax in WebGPU <code>f32</code> between exact-<code>INT8</code> GEMVs; full 0-bit determinism lives in the CUDA engine (<code>tokenscope/quant_engine.py</code>).</li>
+        <li><strong>Synthetic Panel 2:</strong> Panel 2 uses synthetic activations and fixed challenge constants to benchmark WGSL throughput; it is not a composed cryptographic proof.</li>
+        <li><strong>Spare hardware:</strong> Verifying returned tokens came from exact public weights does not bound separate jobs on spare GPUs without hardware metering.</li>
       </ul>
     </div>
   </div>
@@ -193,7 +193,7 @@ td.b { color: var(--bad); font-weight: 600; }
     </div>
     <label class="toggle" id="cheat-label">
       <input type="checkbox" id="cheat-toggle">
-      <span>CHEAT: Inject 1-Step Covert LoRA (0.6% ±1 INT8 drift)</span>
+      <span>CHEAT: Inject 0.6% &plusmn;1 INT8 weight drift</span>
     </label>
   </div>
 
@@ -214,12 +214,12 @@ td.b { color: var(--bad); font-weight: 600; }
     <div class="card" id="card-exact">
       <div class="k">Exact INT8 / M31 Freivalds</div>
       <div class="big" id="val-exact">—</div>
-      <div class="sub" id="sub-exact">0/60 layers flagged when honest</div>
+      <div class="sub" id="sub-exact">0/60 projections flagged when honest</div>
     </div>
     <div class="card" id="card-bf16">
-      <div class="k">BF16 Freivalds (Baseline)</div>
+      <div class="k">Simulated BF16 Freivalds (2% Threshold)</div>
       <div class="big" id="val-bf16">—</div>
-      <div class="sub" id="sub-bf16">~0.5–1.5% rounding noise floor</div>
+      <div class="sub" id="sub-bf16">Simulated BF16 rounding noise floor</div>
     </div>
     <div class="card">
       <div class="k">Decode Speed &amp; Audit Time</div>
@@ -234,12 +234,12 @@ td.b { color: var(--bad); font-weight: 600; }
   </div>
 </section>
 
-<!-- PANEL 2: Public-Weight Full-Layer WGSL Sumcheck + LogUp Prover & Independent JS Verifier -->
+<!-- PANEL 2: WGSL Sumcheck & LogUp Kernel Microbenchmark -->
 <section class="panel">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
     <div>
-      <h2>2. Public-Weight Full-Layer Sumcheck + GPU LogUp Prover (Mersenne-31)</h2>
-      <p class="meta">Proves all 7 real INT8 projections of a SmolLM2 layer + SiLU/Softmax/RMSNorm LogUp lookups in WGSL, verified independently in JS BigInt.</p>
+      <h2>2. WGSL Sumcheck &amp; LogUp Kernel Microbenchmark (Synthetic Inputs)</h2>
+      <p class="meta">Benchmarks WGSL Mersenne-31 Sumcheck and LogUp reduction kernels on synthetic activations with deterministic test challenges; checks public q_proj weight opening in JS BigInt (throughput benchmark, not a standalone proof).</p>
     </div>
     <label class="toggle" id="tamper-label">
       <input type="checkbox" id="tamper-toggle">
@@ -258,24 +258,24 @@ td.b { color: var(--bad); font-weight: 600; }
       <option value="128" selected>Batch M = 128 tokens</option>
       <option value="256">Batch M = 256 tokens</option>
     </select>
-    <button class="primary" id="btn-prove" disabled>Prove Full Layer on GPU</button>
+    <button class="primary" id="btn-prove" disabled>Run WGSL Kernel Benchmark</button>
   </div>
 
   <div class="cards">
     <div class="card" id="card-sc-verdict">
-      <div class="k">Independent JS Verifier</div>
+      <div class="k">q_proj Opening &amp; Kernel Check</div>
       <div class="big" id="val-sc-verdict">—</div>
-      <div class="sub" id="sub-sc-verdict">Checks every round + public weight W(r3, r2)</div>
+      <div class="sub" id="sub-sc-verdict">Checks synthetic round sums + public q_proj W(r3, r2)</div>
     </div>
     <div class="card">
-      <div class="k">WGSL Prover Time (Full Layer)</div>
+      <div class="k">WGSL Kernel Time (7 Proj + 3 LUTs)</div>
       <div class="big" id="val-sc-prover">—</div>
-      <div class="sub" id="sub-sc-prover">7 matmuls + 3 LogUp lookup arguments</div>
+      <div class="sub" id="sub-sc-prover">7 matmul sumchecks + 3 synthetic LogUp kernels</div>
     </div>
     <div class="card">
-      <div class="k">LogUp Non-Linear Lookups</div>
+      <div class="k">Synthetic LogUp Kernels</div>
       <div class="big" id="val-sc-logup">—</div>
-      <div class="sub" id="sub-sc-logup">Single inversion per GPU thread (LHS == RHS)</div>
+      <div class="sub" id="sub-sc-logup">Single inversion per GPU thread (4,096-entry test table)</div>
     </div>
   </div>
 
@@ -385,8 +385,10 @@ btnGen.addEventListener("click", async () => {
     genIds.push(nextTok);
     outEl.textContent = engine.tokenizer.decode(genIds);
 
-    const vM31 = (Math.floor(Math.random() * 2147483640) + 1) >>> 0;
-    const vF32 = (Math.random() * 2.0) - 1.0;
+    const rng = new Uint32Array(2);
+    crypto.getRandomValues(rng);
+    const vM31 = ((rng[0] % 2147483645) + 1) >>> 0;
+    const vF32 = (rng[1] / 2147483648.0) - 1.0;
     const isStart = (step % winSize) === 0;
     nextTok = await engine.forwardToken(nextTok, pos++, {
       cheatMode,
@@ -467,11 +469,11 @@ btnProve.addEventListener("click", async () => {
   const sVer = document.getElementById("sub-sc-verdict");
   if (res.allOk) {
     cVer.className = "card good";
-    vVer.textContent = "VERIFIED ✓ (62-bit)";
-    sVer.textContent = `2×M31 sumcheck + 3 LogUp + Requant scale-bind + W(r3,r2) exact`;
+    vVer.textContent = "BENCHMARK PASS ✓";
+    sVer.textContent = `Synthetic M31 kernels + public q_proj W(r3,r2) opening matched`;
   } else {
     cVer.className = "card bad";
-    vVer.textContent = "REJECTED ✕";
+    vVer.textContent = "TAMPER CAUGHT ✕";
     sVer.textContent = `Public-weight W(r3,r2) mismatch caught on q_proj!`;
   }
 
@@ -481,7 +483,7 @@ btnProve.addEventListener("click", async () => {
   const luMs = res.logupResults.reduce((s, x) => s + x.ms, 0);
   const luOk = res.logupResults.every((x) => x.ok);
   document.getElementById("val-sc-logup").textContent = `${luMs.toFixed(1)} ms`;
-  document.getElementById("sub-sc-logup").textContent = luOk ? "4/4 exact (SiLU, Softmax, RMSNorm, Requant)" : "Lookup/scale mismatch!";
+  document.getElementById("sub-sc-logup").textContent = luOk ? "4/4 synthetic kernels matched (3 LUTs + scale)" : "Kernel mismatch!";
 
   const pBody = document.querySelector("#proj-table tbody");
   pBody.innerHTML = "";

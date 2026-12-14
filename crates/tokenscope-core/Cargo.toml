@@ -2,7 +2,7 @@
 name = "tokenscope-core"
 version = "0.1.0"
 edition = "2021"
-description = "Zero-dependency Rust TS01 Proof-of-Inference parser, SHA-256 Fiat-Shamir transcript, and standalone verifier (native CLI & WASM-ready)"
+description = "Zero-dependency Rust TS01 binary parser, canonical LUT builder, and experimental uncomposed transcript verifier"
 license = "MIT"
 
 [lib]

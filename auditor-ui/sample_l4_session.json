@@ -1,55 +1,69 @@
 {
-  "prompt": "Explain in two sentences why public-weight proof of inference is 100x cheaper than ZKML:",
+  "prompt": "Explain in two sentences why associative exact-INT8 arithmetic enables bit-exact LLM replay auditing:",
   "status": {
     "ready": true,
     "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
-    "model_digest": "144e56699ce5b653a7c5fc574d6398f5ff330ee2c2fd9b4dbdf71a99f854656a",
+    "model_digest": "0b68f6c884a6b2faf20f05a29dd00e99d059e9e4b317d1d764ff7c67d948cc01",
     "n_layers": 28,
     "projections": 197,
     "vocab_size": 151936,
-    "load_s": 42.01,
+    "load_s": 69.87,
     "gpu": {
       "gpu_name": "NVIDIA L4",
-      "gpu_uuid": "GPU-82780c6e-d470-1999-ee9e-6f1c4ce991db",
-      "vram_used_mb": 4368,
+      "gpu_uuid": "GPU-d25dc01a-167e-0f5c-5caa-2d20df76e843",
+      "vram_used_mb": 8746,
       "vram_total_mb": 23034,
-      "temp_c": 45,
-      "power_w": 32.1
+      "temp_c": 69,
+      "power_w": 39.7
     }
   },
   "scenarios": {
     "honest": {
       "chat": {
-        "request_id": "req-43048c3c9b",
+        "request_id": "req-honest",
         "mode": "honest",
-        "text": " public-weight proof of inference is 100x cheaper than ZKML because it only requires a single round of",
-        "prompt_tokens_n": 23,
+        "text": " \n1. Associative exact-INT8 arithmetic enables bit-exact LLM replay auditing by allowing the exact reconstruction of",
+        "prompt_tokens_n": 21,
         "gen_tokens_n": 24,
-        "decode_ms": 4952.6,
+        "decode_ms": 4680.21,
         "kv_vs_prefill_diff": 0,
-        "header_model_digest": "144e56699ce5b653a7c5fc574d6398f5ff330ee2c2fd9b4dbdf71a99f854656a",
+        "header_model_digest": "0b68f6c884a6b2faf20f05a29dd00e99d059e9e4b317d1d764ff7c67d948cc01",
         "header_spoofed": false,
         "edited_tok_info": null,
         "gpu": {
           "gpu_name": "NVIDIA L4",
-          "gpu_uuid": "GPU-82780c6e-d470-1999-ee9e-6f1c4ce991db",
-          "vram_used_mb": 4368,
+          "gpu_uuid": "GPU-d25dc01a-167e-0f5c-5caa-2d20df76e843",
+          "vram_used_mb": 8746,
           "vram_total_mb": 23034,
-          "temp_c": 46,
-          "power_w": 33.8
+          "temp_c": 69,
+          "power_w": 39.4
         }
       },
       "audit": {
-        "request_id": "req-43048c3c9b",
+        "request_id": "req-honest",
         "mode": "honest",
         "prove_stats": {
-          "prefill_replay_ms": 224.51,
-          "prover_crypto_ms": 1640.27,
-          "total_prove_ms": 1891.72,
-          "proof_bytes": 248036,
-          "proof_kb": 242.22
+          "prefill_replay_ms": 218.34,
+          "prover_crypto_ms": 665.79,
+          "total_prove_ms": 887.55,
+          "proof_bytes": 686386,
+          "proof_kb": 670.3
         },
-        "fleet_1pct_tax_pct": 0.382,
+        "replay_verdict": {
+          "accepted": true,
+          "failed_check": null,
+          "first_mismatch_pos": null,
+          "expected_token": null,
+          "claimed_token": null,
+          "logit_gap_q14": 0,
+          "prompt_tokens_n": 21,
+          "gen_tokens_n": 24,
+          "seq_len_replayed": 44,
+          "temp_q10": 0,
+          "top_p_q14": 16384,
+          "replay_ms": 213.99,
+          "model_digest": "0b68f6c884a6b2faf20f05a29dd00e99d059e9e4b317d1d764ff7c67d948cc01"
+        },
         "verdict": {
           "accepted": true,
           "failed_check": null,
@@ -61,195 +75,208 @@
             {
               "layer": 0,
               "status": "pass",
-              "ms": 22.5
+              "ms": 4.5
             },
             {
               "layer": 1,
               "status": "pass",
-              "ms": 22.3
+              "ms": 4.5
             },
             {
               "layer": 2,
               "status": "pass",
-              "ms": 22.1
+              "ms": 4.4
             },
             {
               "layer": 3,
               "status": "pass",
-              "ms": 22.1
+              "ms": 4.4
             },
             {
               "layer": 4,
               "status": "pass",
-              "ms": 22.2
+              "ms": 4.4
             },
             {
               "layer": 5,
               "status": "pass",
-              "ms": 22.2
+              "ms": 4.4
             },
             {
               "layer": 6,
               "status": "pass",
-              "ms": 22.1
+              "ms": 4.4
             },
             {
               "layer": 7,
               "status": "pass",
-              "ms": 22.2
+              "ms": 4.4
             },
             {
               "layer": 8,
               "status": "pass",
-              "ms": 22.4
+              "ms": 4.4
             },
             {
               "layer": 9,
               "status": "pass",
-              "ms": 24.2
+              "ms": 4.4
             },
             {
               "layer": 10,
               "status": "pass",
-              "ms": 25.8
+              "ms": 4.4
             },
             {
               "layer": 11,
               "status": "pass",
-              "ms": 23.2
+              "ms": 4.4
             },
             {
               "layer": 12,
               "status": "pass",
-              "ms": 22.3
+              "ms": 4.4
             },
             {
               "layer": 13,
               "status": "pass",
-              "ms": 22.4
+              "ms": 4.4
             },
             {
               "layer": 14,
               "status": "pass",
-              "ms": 22.3
+              "ms": 4.4
             },
             {
               "layer": 15,
               "status": "pass",
-              "ms": 22.5
+              "ms": 4.3
             },
             {
               "layer": 16,
               "status": "pass",
-              "ms": 22.3
+              "ms": 4.4
             },
             {
               "layer": 17,
               "status": "pass",
-              "ms": 22.6
+              "ms": 4.3
             },
             {
               "layer": 18,
               "status": "pass",
-              "ms": 22.3
+              "ms": 4.4
             },
             {
               "layer": 19,
               "status": "pass",
-              "ms": 22.4
+              "ms": 4.3
             },
             {
               "layer": 20,
               "status": "pass",
-              "ms": 22.4
+              "ms": 4.4
             },
             {
               "layer": 21,
               "status": "pass",
-              "ms": 22.1
+              "ms": 4.4
             },
             {
               "layer": 22,
               "status": "pass",
-              "ms": 22.1
+              "ms": 4.4
             },
             {
               "layer": 23,
               "status": "pass",
-              "ms": 22.2
+              "ms": 4.4
             },
             {
               "layer": 24,
               "status": "pass",
-              "ms": 22.3
+              "ms": 4.3
             },
             {
               "layer": 25,
               "status": "pass",
-              "ms": 22.3
+              "ms": 4.4
             },
             {
               "layer": 26,
               "status": "pass",
-              "ms": 22.3
+              "ms": 4.4
             },
             {
               "layer": 27,
               "status": "pass",
-              "ms": 22.1
+              "ms": 4.4
             }
           ],
           "lm_head_ok": true,
           "logups_ok": true,
           "argmax_ok": true,
-          "argmax_neg_cnt": 0,
-          "proof_kb": 242.22,
-          "proof_sha256": "b3bce1b394a564d1a1ea4f2b6267b3edf3e68eb918be7f455c43fb95f23cf0b0",
-          "proof_hex_preview": "504f4931af0200007b226d6f64656c5f6964223a225177656e2f5177656e322e",
-          "verify_total_ms": 874.55
+          "proof_kb": 670.3,
+          "proof_sha256": "ba775524f5a73d15c438264f4f36f939c6af0f6a6320f4cd3b5563b1215a19a0",
+          "proof_hex_preview": "545330311e0300007b226d6f64656c5f6964223a225177656e2f5177656e322e",
+          "verify_total_ms": 160.92
         },
         "gpu": {
           "gpu_name": "NVIDIA L4",
-          "gpu_uuid": "GPU-82780c6e-d470-1999-ee9e-6f1c4ce991db",
-          "vram_used_mb": 4482,
+          "gpu_uuid": "GPU-d25dc01a-167e-0f5c-5caa-2d20df76e843",
+          "vram_used_mb": 8746,
           "vram_total_mb": 23034,
-          "temp_c": 46,
-          "power_w": 30.1
+          "temp_c": 69,
+          "power_w": 38.9
         }
       }
     },
     "cheat_int4_l5": {
       "chat": {
-        "request_id": "req-d8ba0d6830",
+        "request_id": "req-cheat_in",
         "mode": "cheat_int4_l5",
-        "text": " Public-weight proof of inference is 100x cheaper than ZKML because it only requires a single round of",
-        "prompt_tokens_n": 23,
+        "text": " Associative exact-INT8 arithmetic enables bit-exact LLM replay auditing by allowing for precise and accurate comparisons of the",
+        "prompt_tokens_n": 21,
         "gen_tokens_n": 24,
-        "decode_ms": 4986.7,
+        "decode_ms": 4618.91,
         "kv_vs_prefill_diff": 0,
-        "header_model_digest": "144e56699ce5b653a7c5fc574d6398f5ff330ee2c2fd9b4dbdf71a99f854656a",
+        "header_model_digest": "0b68f6c884a6b2faf20f05a29dd00e99d059e9e4b317d1d764ff7c67d948cc01",
         "header_spoofed": true,
         "edited_tok_info": null,
         "gpu": {
           "gpu_name": "NVIDIA L4",
-          "gpu_uuid": "GPU-82780c6e-d470-1999-ee9e-6f1c4ce991db",
-          "vram_used_mb": 4482,
+          "gpu_uuid": "GPU-d25dc01a-167e-0f5c-5caa-2d20df76e843",
+          "vram_used_mb": 8746,
           "vram_total_mb": 23034,
-          "temp_c": 47,
-          "power_w": 34.6
+          "temp_c": 69,
+          "power_w": 38.5
         }
       },
       "audit": {
-        "request_id": "req-d8ba0d6830",
+        "request_id": "req-cheat_in",
         "mode": "cheat_int4_l5",
         "prove_stats": {
-          "prefill_replay_ms": 213.65,
-          "prover_crypto_ms": 1597.87,
-          "total_prove_ms": 1835.6,
-          "proof_bytes": 248426,
-          "proof_kb": 242.6
+          "prefill_replay_ms": 214.09,
+          "prover_crypto_ms": 671.84,
+          "total_prove_ms": 889.4,
+          "proof_bytes": 686660,
+          "proof_kb": 670.57
         },
-        "fleet_1pct_tax_pct": 0.368,
+        "replay_verdict": {
+          "accepted": false,
+          "failed_check": "token_mismatch_at_pos_0 (expected=715, got=7156)",
+          "first_mismatch_pos": 0,
+          "expected_token": 715,
+          "claimed_token": 7156,
+          "logit_gap_q14": 2375,
+          "prompt_tokens_n": 21,
+          "gen_tokens_n": 24,
+          "seq_len_replayed": 44,
+          "temp_q10": 0,
+          "top_p_q14": 16384,
+          "replay_ms": 214.2,
+          "model_digest": "0b68f6c884a6b2faf20f05a29dd00e99d059e9e4b317d1d764ff7c67d948cc01"
+        },
         "verdict": {
           "accepted": false,
           "failed_check": "L5:gate_proj:public_weight_mismatch",
@@ -261,27 +288,27 @@
             {
               "layer": 0,
               "status": "pass",
-              "ms": 22.5
+              "ms": 4.4
             },
             {
               "layer": 1,
               "status": "pass",
-              "ms": 22.3
+              "ms": 4.4
             },
             {
               "layer": 2,
               "status": "pass",
-              "ms": 22.1
+              "ms": 4.4
             },
             {
               "layer": 3,
               "status": "pass",
-              "ms": 22.1
+              "ms": 4.4
             },
             {
               "layer": 4,
               "status": "pass",
-              "ms": 22.3
+              "ms": 4.4
             },
             {
               "layer": 5,
@@ -293,54 +320,67 @@
           "lm_head_ok": null,
           "logups_ok": null,
           "argmax_ok": null,
-          "argmax_neg_cnt": 0,
-          "proof_kb": 242.6,
-          "proof_sha256": "66ccfe18643ac9cfc0ca9ef7a11bb78bc494779b20fb27efc3fbb666bc28c5a2",
-          "proof_hex_preview": "504f4931b10200007b226d6f64656c5f6964223a225177656e2f5177656e322e",
-          "verify_total_ms": 132.05
+          "proof_kb": 670.57,
+          "proof_sha256": "a9a03140acfc110835edcec3fab6101238ccd65e368b0132b501608e599060b0",
+          "proof_hex_preview": "54533031280300007b226d6f64656c5f6964223a225177656e2f5177656e322e",
+          "verify_total_ms": 33.18
         },
         "gpu": {
           "gpu_name": "NVIDIA L4",
-          "gpu_uuid": "GPU-82780c6e-d470-1999-ee9e-6f1c4ce991db",
-          "vram_used_mb": 4482,
+          "gpu_uuid": "GPU-d25dc01a-167e-0f5c-5caa-2d20df76e843",
+          "vram_used_mb": 8746,
           "vram_total_mb": 23034,
-          "temp_c": 47,
-          "power_w": 30.4
+          "temp_c": 69,
+          "power_w": 38.5
         }
       }
     },
     "cheat_1bit_l17": {
       "chat": {
-        "request_id": "req-d1defaaec6",
+        "request_id": "req-cheat_1b",
         "mode": "cheat_1bit_l17",
-        "text": " public-weight proof of inference is 100x cheaper than ZKML because it only requires a single round of",
-        "prompt_tokens_n": 23,
+        "text": " \n1. Associative exact-INT8 arithmetic enables bit-exact LLM replay auditing by allowing the system to accurately",
+        "prompt_tokens_n": 21,
         "gen_tokens_n": 24,
-        "decode_ms": 4951.6,
+        "decode_ms": 4618.2,
         "kv_vs_prefill_diff": 0,
-        "header_model_digest": "144e56699ce5b653a7c5fc574d6398f5ff330ee2c2fd9b4dbdf71a99f854656a",
+        "header_model_digest": "0b68f6c884a6b2faf20f05a29dd00e99d059e9e4b317d1d764ff7c67d948cc01",
         "header_spoofed": true,
         "edited_tok_info": null,
         "gpu": {
           "gpu_name": "NVIDIA L4",
-          "gpu_uuid": "GPU-82780c6e-d470-1999-ee9e-6f1c4ce991db",
-          "vram_used_mb": 4482,
+          "gpu_uuid": "GPU-d25dc01a-167e-0f5c-5caa-2d20df76e843",
+          "vram_used_mb": 8746,
           "vram_total_mb": 23034,
-          "temp_c": 48,
-          "power_w": 34.1
+          "temp_c": 69,
+          "power_w": 39.4
         }
       },
       "audit": {
-        "request_id": "req-d1defaaec6",
+        "request_id": "req-cheat_1b",
         "mode": "cheat_1bit_l17",
         "prove_stats": {
-          "prefill_replay_ms": 210.52,
-          "prover_crypto_ms": 1616.36,
-          "total_prove_ms": 1850.95,
-          "proof_bytes": 248034,
-          "proof_kb": 242.22
+          "prefill_replay_ms": 216.72,
+          "prover_crypto_ms": 666.31,
+          "total_prove_ms": 886.67,
+          "proof_bytes": 686456,
+          "proof_kb": 670.37
         },
-        "fleet_1pct_tax_pct": 0.374,
+        "replay_verdict": {
+          "accepted": false,
+          "failed_check": "token_mismatch_at_pos_21 (expected=4734, got=1849)",
+          "first_mismatch_pos": 21,
+          "expected_token": 4734,
+          "claimed_token": 1849,
+          "logit_gap_q14": 13051,
+          "prompt_tokens_n": 21,
+          "gen_tokens_n": 24,
+          "seq_len_replayed": 44,
+          "temp_q10": 0,
+          "top_p_q14": 16384,
+          "replay_ms": 214.29,
+          "model_digest": "0b68f6c884a6b2faf20f05a29dd00e99d059e9e4b317d1d764ff7c67d948cc01"
+        },
         "verdict": {
           "accepted": false,
           "failed_check": "L17:down_proj:public_weight_mismatch",
@@ -352,87 +392,87 @@
             {
               "layer": 0,
               "status": "pass",
-              "ms": 22.4
+              "ms": 4.4
             },
             {
               "layer": 1,
               "status": "pass",
-              "ms": 22.2
+              "ms": 4.4
             },
             {
               "layer": 2,
               "status": "pass",
-              "ms": 22.3
+              "ms": 4.3
             },
             {
               "layer": 3,
               "status": "pass",
-              "ms": 22.4
+              "ms": 4.3
             },
             {
               "layer": 4,
               "status": "pass",
-              "ms": 22.2
+              "ms": 4.3
             },
             {
               "layer": 5,
               "status": "pass",
-              "ms": 22.2
+              "ms": 4.4
             },
             {
               "layer": 6,
               "status": "pass",
-              "ms": 22.3
+              "ms": 4.4
             },
             {
               "layer": 7,
               "status": "pass",
-              "ms": 22.8
+              "ms": 4.3
             },
             {
               "layer": 8,
               "status": "pass",
-              "ms": 22.4
+              "ms": 4.3
             },
             {
               "layer": 9,
               "status": "pass",
-              "ms": 22.3
+              "ms": 4.4
             },
             {
               "layer": 10,
               "status": "pass",
-              "ms": 22.3
+              "ms": 4.4
             },
             {
               "layer": 11,
               "status": "pass",
-              "ms": 22.3
+              "ms": 4.3
             },
             {
               "layer": 12,
               "status": "pass",
-              "ms": 22.2
+              "ms": 4.3
             },
             {
               "layer": 13,
               "status": "pass",
-              "ms": 22.5
+              "ms": 4.3
             },
             {
               "layer": 14,
               "status": "pass",
-              "ms": 22.2
+              "ms": 4.4
             },
             {
               "layer": 15,
               "status": "pass",
-              "ms": 22.2
+              "ms": 4.3
             },
             {
               "layer": 16,
               "status": "pass",
-              "ms": 22.2
+              "ms": 4.3
             },
             {
               "layer": 17,
@@ -444,32 +484,31 @@
           "lm_head_ok": null,
           "logups_ok": null,
           "argmax_ok": null,
-          "argmax_neg_cnt": 0,
-          "proof_kb": 242.22,
-          "proof_sha256": "0eefc1f2b530816c8e3624f0ca2d1b64648d2e12aac27249b5b03eacf4ed4e26",
-          "proof_hex_preview": "504f4931af0200007b226d6f64656c5f6964223a225177656e2f5177656e322e",
-          "verify_total_ms": 407.86
+          "proof_kb": 670.37,
+          "proof_sha256": "ec9c2c5d7861167c1ce673712657e21d2bc333cb61209774a46af156da555184",
+          "proof_hex_preview": "545330311c0300007b226d6f64656c5f6964223a225177656e2f5177656e322e",
+          "verify_total_ms": 86.77
         },
         "gpu": {
           "gpu_name": "NVIDIA L4",
-          "gpu_uuid": "GPU-82780c6e-d470-1999-ee9e-6f1c4ce991db",
-          "vram_used_mb": 4482,
+          "gpu_uuid": "GPU-d25dc01a-167e-0f5c-5caa-2d20df76e843",
+          "vram_used_mb": 8746,
           "vram_total_mb": 23034,
-          "temp_c": 48,
-          "power_w": 31.1
+          "temp_c": 69,
+          "power_w": 38.8
         }
       }
     },
     "cheat_last_token": {
       "chat": {
-        "request_id": "req-e41bdf897f",
+        "request_id": "req-cheat_la",
         "mode": "cheat_last_token",
-        "text": " public-weight proof of inference is 100x cheaper than ZKML because it only requires a single round al",
-        "prompt_tokens_n": 23,
+        "text": " \n1. Associative exact-INT8 arithmetic enables bit-exact LLM replay auditing by allowing the exact reconstruction al",
+        "prompt_tokens_n": 21,
         "gen_tokens_n": 24,
-        "decode_ms": 4987.6,
+        "decode_ms": 4652.14,
         "kv_vs_prefill_diff": 0,
-        "header_model_digest": "144e56699ce5b653a7c5fc574d6398f5ff330ee2c2fd9b4dbdf71a99f854656a",
+        "header_model_digest": "0b68f6c884a6b2faf20f05a29dd00e99d059e9e4b317d1d764ff7c67d948cc01",
         "header_spoofed": false,
         "edited_tok_info": {
           "orig_token": " of",
@@ -479,27 +518,41 @@
         },
         "gpu": {
           "gpu_name": "NVIDIA L4",
-          "gpu_uuid": "GPU-82780c6e-d470-1999-ee9e-6f1c4ce991db",
-          "vram_used_mb": 4482,
+          "gpu_uuid": "GPU-d25dc01a-167e-0f5c-5caa-2d20df76e843",
+          "vram_used_mb": 8746,
           "vram_total_mb": 23034,
-          "temp_c": 49,
-          "power_w": 34.5
+          "temp_c": 70,
+          "power_w": 40.5
         }
       },
       "audit": {
-        "request_id": "req-e41bdf897f",
+        "request_id": "req-cheat_la",
         "mode": "cheat_last_token",
         "prove_stats": {
-          "prefill_replay_ms": 210.8,
-          "prover_crypto_ms": 1606.15,
-          "total_prove_ms": 1841.15,
-          "proof_bytes": 248035,
-          "proof_kb": 242.22
+          "prefill_replay_ms": 214.94,
+          "prover_crypto_ms": 666.58,
+          "total_prove_ms": 884.98,
+          "proof_bytes": 686386,
+          "proof_kb": 670.3
         },
-        "fleet_1pct_tax_pct": 0.369,
+        "replay_verdict": {
+          "accepted": false,
+          "failed_check": "token_mismatch_at_pos_23 (expected=315, got=452)",
+          "first_mismatch_pos": 23,
+          "expected_token": 315,
+          "claimed_token": 452,
+          "logit_gap_q14": 257782,
+          "prompt_tokens_n": 21,
+          "gen_tokens_n": 24,
+          "seq_len_replayed": 44,
+          "temp_q10": 0,
+          "top_p_q14": 16384,
+          "replay_ms": 217.89,
+          "model_digest": "0b68f6c884a6b2faf20f05a29dd00e99d059e9e4b317d1d764ff7c67d948cc01"
+        },
         "verdict": {
           "accepted": false,
-          "failed_check": "argmax_violation (neg_cnt=13127 of 151,936 vocab)",
+          "failed_check": "range_u16_logup_violation (scale_overflow_or_argmax_forgery)",
           "failed_layer": null,
           "failed_stage": "argmax",
           "header_digest_matched": true,
@@ -508,160 +561,159 @@
             {
               "layer": 0,
               "status": "pass",
-              "ms": 22.6
+              "ms": 4.5
             },
             {
               "layer": 1,
               "status": "pass",
-              "ms": 22.4
+              "ms": 4.5
             },
             {
               "layer": 2,
               "status": "pass",
-              "ms": 22.4
+              "ms": 4.4
             },
             {
               "layer": 3,
               "status": "pass",
-              "ms": 22.7
+              "ms": 4.5
             },
             {
               "layer": 4,
               "status": "pass",
-              "ms": 22.4
+              "ms": 4.4
             },
             {
               "layer": 5,
               "status": "pass",
-              "ms": 22.4
+              "ms": 4.5
             },
             {
               "layer": 6,
               "status": "pass",
-              "ms": 22.5
+              "ms": 4.5
             },
             {
               "layer": 7,
               "status": "pass",
-              "ms": 22.2
+              "ms": 4.5
             },
             {
               "layer": 8,
               "status": "pass",
-              "ms": 22.2
+              "ms": 4.4
             },
             {
               "layer": 9,
               "status": "pass",
-              "ms": 22.4
+              "ms": 4.5
             },
             {
               "layer": 10,
               "status": "pass",
-              "ms": 22.2
+              "ms": 4.5
             },
             {
               "layer": 11,
               "status": "pass",
-              "ms": 22.5
+              "ms": 4.5
             },
             {
               "layer": 12,
               "status": "pass",
-              "ms": 22.3
+              "ms": 4.5
             },
             {
               "layer": 13,
               "status": "pass",
-              "ms": 22.4
+              "ms": 4.5
             },
             {
               "layer": 14,
               "status": "pass",
-              "ms": 22.4
+              "ms": 4.5
             },
             {
               "layer": 15,
               "status": "pass",
-              "ms": 22.5
+              "ms": 4.5
             },
             {
               "layer": 16,
               "status": "pass",
-              "ms": 22.5
+              "ms": 4.5
             },
             {
               "layer": 17,
               "status": "pass",
-              "ms": 22.3
+              "ms": 4.5
             },
             {
               "layer": 18,
               "status": "pass",
-              "ms": 22.4
+              "ms": 4.5
             },
             {
               "layer": 19,
               "status": "pass",
-              "ms": 22.5
+              "ms": 4.4
             },
             {
               "layer": 20,
               "status": "pass",
-              "ms": 22.7
+              "ms": 4.4
             },
             {
               "layer": 21,
               "status": "pass",
-              "ms": 22.6
+              "ms": 4.4
             },
             {
               "layer": 22,
               "status": "pass",
-              "ms": 22.5
+              "ms": 4.4
             },
             {
               "layer": 23,
               "status": "pass",
-              "ms": 22.5
+              "ms": 4.4
             },
             {
               "layer": 24,
               "status": "pass",
-              "ms": 22.4
+              "ms": 4.4
             },
             {
               "layer": 25,
               "status": "pass",
-              "ms": 22.5
+              "ms": 4.4
             },
             {
               "layer": 26,
               "status": "pass",
-              "ms": 22.4
+              "ms": 4.4
             },
             {
               "layer": 27,
               "status": "pass",
-              "ms": 22.5
+              "ms": 4.4
             }
           ],
           "lm_head_ok": true,
-          "logups_ok": true,
+          "logups_ok": false,
           "argmax_ok": false,
-          "argmax_neg_cnt": 13127,
-          "proof_kb": 242.22,
-          "proof_sha256": "4d71359502387796883d4668e469339fa98b0532aab80425158b9190478f29fe",
-          "proof_hex_preview": "504f4931ae0200007b226d6f64656c5f6964223a225177656e2f5177656e322e",
-          "verify_total_ms": 708.51
+          "proof_kb": 670.3,
+          "proof_sha256": "50dbf081f9380dd35a9fddffd9879cb74a92245d7491994cff8021730d287797",
+          "proof_hex_preview": "545330311e0300007b226d6f64656c5f6964223a225177656e2f5177656e322e",
+          "verify_total_ms": 162.73
         },
         "gpu": {
           "gpu_name": "NVIDIA L4",
-          "gpu_uuid": "GPU-82780c6e-d470-1999-ee9e-6f1c4ce991db",
-          "vram_used_mb": 4482,
+          "gpu_uuid": "GPU-d25dc01a-167e-0f5c-5caa-2d20df76e843",
+          "vram_used_mb": 8746,
           "vram_total_mb": 23034,
-          "temp_c": 49,
-          "power_w": 31.0
+          "temp_c": 70,
+          "power_w": 40.5
         }
       }
     }

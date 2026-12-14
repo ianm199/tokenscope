@@ -1,141 +1,113 @@
 # TokenScope
 
-**[Live Site](https://ianm199.github.io/tokenscope/) · [Live Browser WebGPU Demo](https://ianm199.github.io/tokenscope/demo/) · [Formal Paper (HTML)](https://ianm199.github.io/tokenscope/paper/) · [Paper PDF](https://ianm199.github.io/tokenscope/paper/tokenscope.pdf) · [28-Layer Auditor UI](https://ianm199.github.io/tokenscope/auditor/) · [TS01 Spec](docs/SPEC.md)**
+**[Live Site](https://ianm199.github.io/tokenscope/) · [Live Browser WebGPU Demo](https://ianm199.github.io/tokenscope/demo/) · [Formal Paper (HTML)](https://ianm199.github.io/tokenscope/paper/) · [Paper PDF](https://ianm199.github.io/tokenscope/paper/tokenscope.pdf) · [Auditor UI](https://ianm199.github.io/tokenscope/auditor/) · [Protocol Spec](docs/SPEC.md)**
 
-Cryptographic Proof-of-Inference (`TS01`) for public-weight LLMs — a deterministic exact-`INT8` serving engine, 28-layer `F_{2^61-1}` CUDA prover, GPU zero-trust verifier, zero-dependency pure-Rust verifier CLI, out-of-tree vLLM plugin, and live WebGPU browser demo.
+Deterministic exact-`INT8` LLM serving and zero-soundness-error post-hoc replay auditing — plus an experimental, uncomposed `F_{2^61-1}` Sumcheck/LogUp prototype (`TS01`) with a zero-dependency pure-Rust parser and a live browser WebGPU demo.
 
-TokenScope proves that the tokens returned by an untrusted inference API came from running the exact public model weights across all `28` layers (`197` weight matrices, nonlinearities, `16`-bit limb range proofs, and `151,936`-vocab `argmax`) in **under 1 second** on `Qwen2.5-7B-Instruct` (**`995.7 ms`** total post-hoc proving, **`221.6 ms`** GPU zero-trust verification, **`7.3 ms`** pure-Rust CPU transcript + LogUp verification).
+### Core Result (NVIDIA L4, Archived in [`vectors/benchmarks_l4.json`](vectors/benchmarks_l4.json))
 
-### Exact Security Scope (`TS01`)
+Standard `BF16` inference is non-associative across KV-cache decode and parallel prefill: across 10 WikiText-2 prompts (`640` generated tokens) on an NVIDIA L4, `BF16` KV-cache decode vs. `BF16` prefill produces **`11/640` greedy token flips (`1.72%`, max `L_inf = 4.61`)** on `Qwen2.5-7B-Instruct` and **`6/640` flips (`0.94%`, max `L_inf = 0.69`)** on `Qwen2.5-1.5B-Instruct`. TokenScope replaces every transformer operation (linear projections, `RMSNorm`, `RoPE`, `SiLU`, causal attention, and seeded `T > 0` `top_p` sampling) with associative exact integer arithmetic (`int8 x int8 -> int32`, `Q14` residual stream, `Q22` scales, and four canonical `65,536`-entry lookup tables).
 
-- **What `TS01` proves cryptographically:** Eliminates all trusted scalar flags (`bad_rem_count`, `neg_cnt`), enforces an unbroken `28`-layer residual chain (`embed -> L0 -> ... -> L27`), opens all `197` public weight matrices on GPU against the verifier's own copy of the weights, and proves all `197` Scale-Bind remainders and `151,936`-vocab `argmax` gaps via `16`-bit limb LogUp (`range_u16`). Full backward GKR reduction of each linear Sumcheck's activation opening `fu` through `RMSNorm`/`RoPE`/`SiLU`/`Attention` is tracked for `TS02` ([`ROADMAP.md`](ROADMAP.md)).
-- **GPU verifier vs. Rust CPU CLI:** `tokenscope/verifier.py` verifies the full `TS01` transcript, `embed_eval`, all `197` public weight openings, and all `4` global LogUps (`221.6 ms` on `7B`). `crates/tokenscope-core` (`tokenscope-verify`) verifies the wire format, SHA-256 Fiat-Shamir transcript, all `281` Sumchecks, residual chain, Scale-Bind identities, `argmax` limbs, and all `4` canonical LogUp tables on CPU in `7.3 ms` (`weight_openings_verified: false`).
-- **Software vs. hardware boundary:** Proof-of-inference certifies that the returned tokens came from exact public weights on your prompt. Bounding whether a chip owner simultaneously runs separate training jobs on spare GPUs or idle cycles requires hardware metering.
+- **0-bit KV-cache vs. prefill parity:** Autoregressive KV-cache decode and a single parallel causal-prefill pass over `prompt + gen[:-1]` produce **`0`-bit identical `int32` logits** on both `Qwen2.5-1.5B-Instruct` and `Qwen2.5-7B-Instruct`.
+- **Sound deterministic replay auditing (`tokenscope/replay_auditor.py`):** An auditor holding public weights checks any completed turn in one parallel pass (**`202.8 ms`** on `Qwen2.5-7B` at `S=64`, 5-run median) with **`0` soundness error**, **`0%` provider proving work**, and **`0` proof bytes**, catching **8/8 live attacks** (silent `INT4`, real `Qwen2.5-0.5B` checkpoint swap, real 1-step PyTorch SGD rank-4 LoRA, 1-bit `L17` weight flip, `L5` bias edit, zeroed `final_ln_gamma`, last-token forgery, and seeded `T=0.7, top_p=0.9` sampling forgery).
+- **WikiText-2 quality (first 1,025 tokens of `Salesforce/wikitext-2-raw-v1` test split):** `Qwen2.5-7B` Exact-`INT8` scores `6.164` PPL vs. `5.742` `BF16` (`+7.3%`) at 1,024 tokens (`1.5B`: `7.587` vs. `6.830` `BF16`, `+11.1%`, `0.977` logit cosine).
+- **Serving throughput tradeoff (honest status):** The current Python/CuPy reference decode loop serves one sequence at a time at **`5.10 tok/s` (`1.5B`)** and **`5.15 tok/s` (`7B`)** (launch-bound eager Python dispatch), versus `31.6–240.8 tok/s` (`1.5B`) and `17.1–127.1 tok/s` (`7B`) for `BF16` PyTorch KV-cache decode (`B=1..8`). Closing this serving speed gap via C++/CUDA Graphs is the primary `v0.2` engineering step.
+- **Short-context replay vs. single-turn Sumcheck:** On short turns (`S ≈ 52–64`) when the auditor holds the weights on GPU, deterministic replay (`202.8 ms` at `S=64`, `219.3 ms` at `S=52` on `7B`) beats our experimental `TS01` Sumcheck prototype (`227.3 ms` GPU verify + `983.6 ms` prove at `S=52`) with zero soundness error. At long contexts (`S=1,024`, where replay takes `3,996.8 ms`) or multi-turn batches, composed GKR (`TS02`) becomes advantageous because its `197` weight folds do not grow with `S`.
 
----
+### Exact Status & Security Boundaries
 
-## Measured Results (`TS01` Hardened — NVIDIA L4 & Desktop CPU / WebGPU)
-
-| System | Model | Prover / Serving | Proof Size | Zero-Trust Verify | Verified Outcome |
-|---|---|---:|---:|---:|---|
-| **`TS01` CUDA Prover + GPU Verifier** | `Qwen2.5-7B-Instruct` (`28L`, `197` matrices) | **`995.7 ms`** (`240.7 ms` replay + `751.2 ms` crypto) | `722.5 KB` (raw, zero `zlib`) | **`221.6 ms`** (`35.0 ms` transcript + `156.5 ms` W-fold) | `ACCEPTED`; `0`-bit `__dp4a` == Tensor Core; last-token cheat caught via `range_u16` LogUp |
-| **`TS01` CUDA Prover + GPU Verifier** | `Qwen2.5-1.5B-Instruct` (`28L`, `197` matrices) | **`1,121.9 ms`** (`0.186%` fleet tax at 1% audit) | `676.0 KB` (raw, zero `zlib`) | **`283.3 ms`** (`31.7 ms` transcript + `95.1 ms` W-fold) | `ACCEPTED`; `4/4` hardened attacks + `5/5` live server cheats caught; `0`-bit `B=1..16` vLLM batching |
-| **Pure-Rust CLI (`crates/tokenscope-core`)** | `Qwen2.5-1.5B-Instruct` (`vectors/honest_1.5b.proof`) | Zero external crates, zero Python, zero GPU | `676.0 KB` | **`7.31 ms`** (`281` sumchecks, `4` LogUps, canonical LUTs) | `ACCEPTED` on honest proof; `REJECTED` (`8.04 ms`) on `cheat_last_token_1.5b.proof` |
-| **Live Browser WebGPU (`webgpu/`)** | `SmolLM2-135M` (`30L`) | `22.3 tok/s` exact-`INT8` + `214 ms` `62`-bit layer proof | `~4 KB` / layer | `19.8 ms` independent JS verifier | Catches `60/60` layers on `0.6%` ±1 cheat (`BF16` blind) |
-
-Empirical notes from our L4 measurements (`vectors/result.json`):
-- **Fused `__dp4a` GEMV parity:** `fused_dp4a_exact_linear_q14` matches padded Tensor Core `torch._int_mm` with **`0`-bit difference** on both `1.5B` and `7B`. Running it inside an eager Python/CuPy loop is launch-bound (`5.3 tok/s` at `M=1`); wrapping it in a C++ extension / CUDA Graph inside vLLM removes per-op Python launch overhead.
-- **Weight-only SmoothQuant falsification:** On `Qwen2.5-1.5B`, plain exact-`INT8` scored `28.41` PPL vs `24.94` `BF16` (and `41.78` vs `43.07` `BF16` on `7B`). Applying weight-only `SmoothQuant(alpha=0.35)` without paired `RMSNorm` inverse-scale absorption degraded `1.5B` PPL to `30.91`, confirming that SmoothQuant requires folding `1/s` into the preceding `RMSNorm` weights.
-- **Deterministic `T > 0` sampling:** `sample_deterministic_i32` (`SHA-256` counter PRNG + exact `exp_q14` integer CDF) passed `0`-bit reproducibility at `T = 0.7`, `top_p = 0.9`.
+- **Sound today (`tokenscope/replay_auditor.py`):** Deterministic exact-`INT8` single-pass replay auditing has `0` soundness error and checks every parameter committed in `model_digest` (weights, `Q22` scales, biases, `RMSNorm` gains, `RoPE` prefix, and LUTs) plus greedy or seeded `T > 0` token selection. Note: all tests so far ran provider and auditor in the same process on one L4; cross-machine replay completeness remains untested.
+- **Experimental / uncomposed prototype (`TS01` in `prover.py`, `verifier.py`, `crates/tokenscope-core`):** `TS01` does **not** yet wire activations backward through GKR layers or bind `gen_tokens` inside the Sumcheck transcript; an all-zero proof with valid public weight openings passes both verifiers (confirmed and checked in as `test_known_ts01_uncomposed_all_zero_forgery` and `known_all_zero_forgery_accepted: true` in `vectors/benchmarks_l4.json`). Use deterministic replay auditing for sound verification.
+- **vLLM integration (`tokenscope/vllm_plugin.py`):** Design sketch and standalone linear seam only; not yet integrated with a live `vllm serve` runtime (see [`docs/VLLM_INTEGRATION_SPEC.md`](docs/VLLM_INTEGRATION_SPEC.md)).
+- **Software vs. hardware boundary:** Verifying returned tokens came from exact public weights does not bound separate workloads run on spare GPUs or idle cycles; bounding off-ledger compute requires hardware metering.
 
 ---
 
-## Adversarial Suite (`TS01` Hardened — Zero Trusted Scalar Flags)
+## Measured Benchmarks (NVIDIA L4, `vectors/benchmarks_l4.json`)
 
-Every provider cheat below spoofs the honest `SHA-256` model digest header so verification must catch it cryptographically:
+Replay scaling and experimental `TS01` timings are 5-run warmed-up medians; `BF16` and Exact-`INT8` decode throughputs are 3-run warmed-up medians; attack checks are single runs.
 
-| Attack | Target | Caught By | Exact `TS01` Failure |
-|---|---|---|---|
-| **Silent `INT4` downgrade** | Layer 5 `gate_proj` | Public-weight Sumcheck opening | `L5:gate_proj:public_weight_mismatch` |
-| **Model checkpoint swap** | Layer 0 `q_proj` | Public-weight Sumcheck opening | `L0:q_proj:public_weight_mismatch` |
-| **1-step covert LoRA** | Layer 10 `up_proj` (rank-4 ±1) | Public-weight Sumcheck opening | `L10:up_proj:public_weight_mismatch` |
-| **Deep 1-bit tamper** | Layer 17 `down_proj[0,0] += 1` | Public-weight Sumcheck opening | `L17:down_proj:public_weight_mismatch` |
-| **Last-token forgery** | Honest weights, 1 altered output token | `16`-bit limb `range_u16` LogUp (zero `neg_cnt` flag) | `range_u16_logup_violation (scale_overflow_or_argmax_forgery)` |
-| **Broken residual wire** | Malicious prover tampers `L13 res_in_eval` | Unbroken `28`-layer residual chain | `L13:inter_layer_chain_broken` |
-| **Forged Scale-Bind limb** | Malicious prover tampers `L7 o_proj` remainder | Algebraic `num == q*2^22 + rhi*65536 + rlo` check | `L7:o_proj:scale_bind_identity_mismatch` |
+### 1. WikiText-2 Perplexity (First 1,025 Tokens, `Salesforce/wikitext-2-raw-v1` Test Split) & `BF16` Drift (640 Tokens)
 
----
+| Model | Vocab | `128` tok (`BF16` / `INT8`) | `512` tok (`BF16` / `INT8`) | `1,024` tok (`BF16` / `INT8`) | `BF16` KV vs. Prefill (10×64 tok) | Exact-`INT8` KV vs. Prefill |
+|---|---:|---:|---:|---:|---:|---:|
+| `Qwen2.5-1.5B-Instruct` | `151,936` | `10.474` / `11.567` | `8.856` / `9.601` | `6.830` / `7.587` (`+11.1%`) | `6/640` flips (`0.69 L_inf`) | **`0 bits`** |
+| `Qwen2.5-7B-Instruct` | `152,064` | `9.656` / `10.579` | `7.420` / `8.012` | `5.742` / `6.164` (`+7.3%`) | `11/640` flips (`4.61 L_inf`) | **`0 bits`** |
 
-## How `TS01` Works
+### 2. Replay Scaling, Decode Throughput & Experimental `TS01`
 
-1. **Associative Exact-`INT8` Serving (`tokenscope/quant_engine.py`):** Every linear layer runs exact `int8 x int8 -> int32` MMA (`Q14` residual stream, `Q22` scales, deterministic `65,536`-entry lookup tables for `RMSNorm`, `SiLU`, and `Softmax`). Integer addition is associative, so autoregressive KV-cache decode and one parallel causal-prefill pass over `prompt + gen[:-1]` produce `0`-bit identical `int32` logits.
-2. **Post-Hoc Prefill Replay (`tokenscope/server.py`, `tokenscope/vllm_plugin.py`):** 99% of requests run with zero proving work on the hot path. After returning tokens, an auditor challenges a random 1% of `request_id`s via `POST /v1/audit/prove`. The server replays the completed turn in one parallel pass (`~240 ms` on `7B`) and emits a `~676–722 KB` `TS01` binary proof.
-3. **Zero-Trust Verification (`tokenscope/verifier.py`, `crates/tokenscope-core`):** An independent verifier checks the unbroken `28`-layer residual chain, all `281` Sumchecks (`197` linear + `84` attention), `197` public weight openings on GPU (`build_eq_gpu`), `197` Scale-Bind algebraic identities, the `151,936`-vocab `argmax` 16-bit limb identity, and all `4` global LogUp lookup tables (`inv_rms`, `silu`, `exp`, `range_u16`). Full protocol equations and frozen LUT SHA-256 digests live in [`docs/SPEC.md`](docs/SPEC.md).
+| Model | Replay `S=64` | Replay `S=256` | Replay `S=512` | Replay `S=1024` | Exact-`INT8` (`B=1`) vs. `BF16` (`B=1` / `B=8`) | Exp. `TS01` Prove / GPU Ver. (`S=52`) |
+|---|---:|---:|---:|---:|---:|---:|
+| `Qwen2.5-1.5B` | `204.1 ± 3.2 ms` | `214.3 ± 1.7 ms` | `436.5 ± 2.0 ms` | `1,677.4 ± 0.4 ms` | `5.1` vs. `31.6` / `240.8 tok/s` | `890.2` / `161.2 ms` (`7.33 ms` Rust tr.) |
+| `Qwen2.5-7B` | `202.8 ± 1.1 ms` | `399.1 ± 3.2 ms` | `1,287.6 ± 0.9 ms` | `3,996.8 ± 8.0 ms` | `5.2` vs. `17.1` / `127.1 tok/s` | `983.6` / `227.3 ms` (`721.8 KB`) |
 
----
+**Auditor GPU overhead formula:** For random audit rate $r$, turn output length $L_{\text{gen}}$, serving throughput $T_{\text{serve}}$ (tok/s), and replay latency $t_{\text{replay}}(S)$, auditor GPU compute as a fraction of serving GPU compute is $r \cdot t_{\text{replay}}(S) \cdot T_{\text{serve}} / L_{\text{gen}}$ (while provider proving work is `0%`; the provider's serving cost is the exact-`INT8` engine speed above). On `Qwen2.5-7B` (`S=64`, `L_gen=32`, `r=1%`): `0.11%` at `17.1 tok/s` (`B=1`), `0.81%` at `127.1 tok/s` (`B=8`), and `3.17%` at `500 tok/s`.
 
-## vLLM Out-of-Tree Plugin (Zero Fork)
+### 3. Deterministic Replay Red-Team Suite (`Qwen2.5-1.5B`, 8/8 Caught)
 
-TokenScope registers via Python entry points (`[project.entry-points."vllm.general_plugins"]` in [`pyproject.toml`](pyproject.toml)) so you can attach it to stock `vLLM` without maintaining a fork:
-
-```bash
-pip install -e .
-vllm serve Qwen/Qwen2.5-7B-Instruct --quantization tokenscope_int8
-```
-
-Inside [`tokenscope/vllm_plugin.py`](tokenscope/vllm_plugin.py):
-- `register()` registers `tokenscope_int8` (`TokenScopeInt8Config` + `TokenScopeLinearMethod`) into `vllm.model_executor.layers.quantization.register_quantization_config`.
-- `TokenScopeLinearMethod` runs exact-`INT8` `W8A8` + `Q22` requantization (`0`-bit identical under continuous batching `B=1..16`).
-- `TokenScopeRequestRingBuffer` (60 s TTL, `<5 MB` RAM) + `TokenScopeAuditSidecar` + `mount_fastapi_audit_route(app, sidecar)` attach `POST /v1/audit/prove` to vLLM's FastAPI OpenAI server.
-
-See [`docs/VLLM_INTEGRATION_SPEC.md`](docs/VLLM_INTEGRATION_SPEC.md) for the exact call flow and deployment diagram.
+| Attack | Modification | Caught by Replay (`0`-bit exact) |
+|---|---|---|
+| 1. Silent `INT4` downgrade | L5 `gate_proj` quantized to 4-bit steps | `token_mismatch_at_pos_0` (`211.8 ms`) |
+| 2. Real model swap | Served real `Qwen2.5-0.5B-Instruct` | `token_mismatch_at_pos_0` (`210.9 ms`) |
+| 3. Real 1-step SGD LoRA | 1 backprop step, rank-4 on L10 `up_proj` (`max Δ = 9e-5`, `1,777` weights) | `token_mismatch_at_pos_0` (`210.7 ms`) |
+| 4. Deep 1-bit tamper | Single element `L17 down_proj[0,0] += 1` | `token_mismatch_at_pos_21` (`211.2 ms`) |
+| 5. Bias tamper | `L5 q_proj_b += 1000` | `token_mismatch_at_pos_0` (`210.3 ms`) |
+| 6. `RMSNorm` gain tamper | `final_ln_gamma.zero_()` | `token_mismatch_at_pos_0` (`212.4 ms`) |
+| 7. Last-token forgery | Honest weights, alter final token (`pos 31`) | `token_mismatch_at_pos_31` (`211.9 ms`) |
+| 8. Seeded `T=0.7, top_p=0.9` forgery | Honest weights, alter final sampled token | `token_mismatch_at_pos_23` (`222.9 ms`) |
 
 ---
 
 ## Quickstart
 
-### 1. Pure-Rust Zero-Dependency Verifier CLI (runs on any CPU in `~7 ms`)
-```bash
-cd crates/tokenscope-core
-cargo test --release
-cargo run --release -- ../../vectors/honest_1.5b.proof
-cargo run --release -- ../../vectors/cheat_last_token_1.5b.proof   # exits 2 (REJECTED)
-```
-
-### 2. Live Browser WebGPU Demo (runs on your own laptop GPU)
-Requires Node 20+ and Chrome/Edge/Arc with WebGPU enabled:
-```bash
-node webgpu/prepare_model.mjs   # downloads & quantizes SmolLM2-135M (~135 MB)
-node webgpu/server.mjs          # opens http://127.0.0.1:8765
-```
-Pass `?modelBase=https://<cdn-or-hf-url>` for static hosting on GitHub Pages / Cloudflare Pages.
-
-### 3. Interactive 28-Layer Auditor UI (zero GPU required)
-```bash
-node auditor-ui/server.mjs      # opens http://127.0.0.1:8788 using sample_l4_session.json
-```
-
-### 4. Full CUDA `TS01` Suite (NVIDIA GPU)
+### 1. Sound Deterministic Replay Auditor CLI (NVIDIA GPU)
+Replays the exact golden vector turn from [`vectors/golden_v1.json`](vectors/golden_v1.json) (`"accepted": true`):
 ```bash
 pip install -e ".[cuda]"
-python3 tokenscope/tests/test_hardened_ts01.py
-python3 tokenscope/tests/test_end_to_end_5cheats.py
-python3 tokenscope/cli.py --model Qwen/Qwen2.5-1.5B-Instruct --proof vectors/honest_1.5b.proof
+python3 -c '
+import json, subprocess, sys
+g = json.load(open("vectors/golden_v1.json"))
+sys.exit(subprocess.call([sys.executable, "tokenscope/cli.py",
+  "--model", g["model_id"],
+  "--expected-prompt-json", json.dumps(g["prompt_tokens"]),
+  "--expected-gen-json", json.dumps(g["gen_tokens_t0"])]))
+'
+```
+
+### 2. Full Ground-Truth L4 Suite (WikiText-2 + 8 Attacks + Scaling)
+```bash
+python3 tokenscope/tests/test_ground_truth_suite.py
+```
+
+### 3. Experimental `TS01` Pure-Rust Parser & Transcript Verifier (`crates/tokenscope-core`)
+```bash
+cd crates/tokenscope-core
+cargo test --release   # includes canonical LUT hash parity, parser hardening, and documented all-zero forgery test
+cargo run --release -- ../../vectors/honest_1.5b.proof
+cargo run --release -- ../../vectors/cheat_last_token_1.5b.proof
+```
+Note: `tokenscope-verify` reports `"protocol_status":"experimental_uncomposed"` and `"weight_openings_verified":false`.
+
+### 4. Live Browser WebGPU Demo & Archived Auditor UI (Node 20+)
+```bash
+node webgpu/prepare_model.mjs   # downloads & quantizes SmolLM2-135M (~129 MiB)
+node webgpu/server.mjs          # http://127.0.0.1:8765
+node auditor-ui/server.mjs      # http://127.0.0.1:8788 (archived L4 session)
 ```
 
 ---
 
 ## Repository Layout
 
-- `tokenscope/quant_engine.py` — Exact-`INT8` engine, fused `__dp4a` GEMV, deterministic `T > 0` sampler, canonical LUTs.
-- `tokenscope/cuda_m61.py` & `tokenscope/transcript.py` — `F_{2^61-1}` GPU Sumcheck, GPU `build_eq_gpu`, LogUp, hardened Scale-Bind, `argmax` limbs, `SHA-256` transcript.
-- `tokenscope/prover.py`, `tokenscope/verifier.py`, `tokenscope/proof_format.py`, `tokenscope/cli.py` — `TS01` prover, GPU zero-trust verifier, zero-zlib wire codec, CLI.
-- `tokenscope/vllm_plugin.py` & `tokenscope/server.py` — Out-of-tree `vllm.general_plugins` plugin, FastAPI `/v1/audit/prove`, OpenAI-compatible server.
-- `crates/tokenscope-core/` — Pure-Rust zero-dependency `TS01` verifier library, CLI (`tokenscope-verify`), and golden conformance tests.
-- `docs/SPEC.md` & `docs/VLLM_INTEGRATION_SPEC.md` — Frozen `TS01` specification and vLLM deployment spec.
-- `paper/` — Formal academic paper in HTML + KaTeX (`paper/index.html`), compiled PDF (`paper/tokenscope.pdf`), LaTeX source (`paper/tokenscope.tex`), and verified BibTeX (`paper/references.bib`).
-- `site/` & `scripts/deploy_pages.sh` — GitHub Pages landing page and static bundle builder (chunks `SmolLM2-135M` into 4×`<=34 MiB` same-origin parts onto orphan branch `gh-pages`).
-- `vectors/` — Frozen `golden_v1.json` LUT digests, L4 benchmark results (`result.json`), and real L4 `.proof` test vectors.
-- `webgpu/` & `auditor-ui/` — Browser WebGPU `SmolLM2-135M` prover/verifier and 28-layer interactive auditor dashboard.
-
-### 5. Build & Deploy GitHub Pages (Demo + Auditor + Formal Paper)
-```bash
-bash scripts/deploy_pages.sh        # builds _site/ and updates local orphan branch gh-pages
-git push -u origin main
-git push -f origin gh-pages         # enable Pages from branch: gh-pages / (root)
-```
-
----
-
-## References
-
-- Justin Thaler, *Proofs, Arguments, and Zero-Knowledge*, Foundations and Trends in Privacy and Security (2022).
-- Ulrich Haböck, *Multivariate lookups based on logarithmic derivatives* (LogUp), IACR ePrint 2022/1530 (2022).
-- Haochen Sun, Jason Li, Hongyang Zhang, *zkLLM: Zero Knowledge Proofs for Large Language Models*, ACM CCS 2024 (arXiv:2404.16109).
-- Lagrange Labs, *DeepProve: Scalable Zero-Knowledge Proofs for ML Inference* (2025).
-- Jack Ong et al. (Prime Intellect), *TOPLOC: A Locality Sensitive Hashing Scheme for Trustless Verifiable Inference* (arXiv:2501.16007, 2025).
-- Guangxuan Xiao et al., *SmoothQuant: Accurate and Efficient Post-Training Quantization for Large Language Models*, ICML 2023 (arXiv:2211.10438).
-- Woosuk Kwon et al., *Efficient Memory Management for Large Language Model Serving with PagedAttention* (vLLM), SOSP 2023.
+- `tokenscope/quant_engine.py` — Exact-`INT8` engine, full parameter `model_digest`, fused `__dp4a` GEMV, canonical LUTs, exact integer `top_p` seeded sampler.
+- `tokenscope/replay_auditor.py` & `tokenscope/cli.py` — Sound deterministic single-pass replay auditor and standalone GPU CLI.
+- `tokenscope/prover.py`, `tokenscope/verifier.py`, `tokenscope/cuda_m61.py`, `tokenscope/proof_format.py`, `tokenscope/transcript.py` — Experimental uncomposed `TS01` Sumcheck/LogUp prototype.
+- `tokenscope/vllm_plugin.py` & `docs/VLLM_INTEGRATION_SPEC.md` — Out-of-tree vLLM integration design sketch (not yet integrated into live `vllm serve`).
+- `crates/tokenscope-core/` — Zero-dependency pure-Rust `TS01` parser, canonical LUT builder, and transcript verifier with hardened validation tests.
+- `docs/SPEC.md` — Exact specification matching the code line-for-line, including known `TS01` uncomposed gaps.
+- `paper/` — Formal paper in HTML + KaTeX (`paper/index.html`), PDF (`paper/tokenscope.pdf`), LaTeX (`paper/tokenscope.tex`), and verified BibTeX (`paper/references.bib`).
+- `vectors/` — Archived L4 ground-truth benchmark results (`benchmarks_l4.json`), golden vectors (`golden_v1.json`), and experimental `.proof` files.
+- `webgpu/` & `auditor-ui/` — Live WebGPU `SmolLM2-135M` exact-`INT8` Freivalds demo (+ WGSL kernel microbenchmark) and archived 28-layer L4 auditor dashboard.
 
 ## License
 
