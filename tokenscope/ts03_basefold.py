@@ -14,8 +14,9 @@ foldable code in F_{p^2} (p = 2^61 - 1, u^2 + 1 = 0, exact 2^62 roots of unity):
   - 8-to-1 (fold_k = 3) coset Merkle grouping with deduplicated bottom-up SHA-256
     Merkle multi-proofs yields O(log^2 N) polylog proofs verified in milliseconds in
     zero-dependency Rust/WASM.
-  - Fixed protocol constants: blowup = 8 (rate 1/8), num_queries = 128 (>= 106 provable
-    unique-decoding bits under BCIKS20; ~122-bit field-limited Johnson bound).
+  - Fixed protocol constants: blowup = 8 (rate 1/8), num_queries = 128 (~106-bit query
+    soundness in the unique-decoding regime; ~85-bit BCIKS20 fold-phase soundness at
+    N = 2^29 over |F_{p^2}| = 2^122).
 """
 import hashlib
 import struct

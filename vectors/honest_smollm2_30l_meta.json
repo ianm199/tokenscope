@@ -38,13 +38,21 @@
   "gen_text": " Paris.\n\nThe capital of France is Paris.\n",
   "full_text": "The capital of France is Paris.\n\nThe capital of France is Paris.\n",
   "seq_len": 16,
-  "bundle_bytes": 2495507,
+  "eval_fp": [
+    1349969623341550670,
+    640191421970985365
+  ],
+  "eval_fp_str": [
+    "1349969623341550670",
+    "640191421970985365"
+  ],
+  "bundle_bytes": 2496739,
   "bundled_weight_bytes": 0,
-  "weight_commit_s": 123.45,
-  "prove_s": 838.15,
+  "weight_commit_s": 111.95,
+  "prove_s": 656.13,
   "stats": {
-    "prove_ms": 837675.72,
-    "main_claims_n": 36723,
+    "prove_ms": 655601.11,
+    "main_claims_n": 36724,
     "inv_claims_n": 0,
     "weight_claims_n": 619,
     "w_main_elems": 268435456,

@@ -95,7 +95,8 @@ footer a { color: var(--accent); text-decoration: none; }
   <nav>
     <a class="logo" href="./"><span class="logo-dot"></span>TokenScope</a>
     <div class="nav-links">
-      <a href="./demo/">Live WebGPU + WASM Demo</a>
+      <a href="./ts03/">TS03 30L Zero-Weight Verifier</a>
+      <a href="./demo/">WebGPU Engine Demo</a>
       <a href="./auditor/">28-Layer Auditor UI</a>
       <a href="./paper/">Formal Paper</a>
       <a href="https://github.com/ianm199/tokenscope">GitHub Repo</a>
@@ -111,10 +112,10 @@ footer a { color: var(--accent); text-decoration: none; }
   </section>
 
   <section class="kpis">
+    <div class="kpi"><div class="k">TS03 Full 30L SmolLM2-135M</div><div class="v">297.7 ms</div><div class="s">2.38 MiB proof &middot; 0 B weights &middot; 37,343 claims in WASM</div></div>
     <div class="kpi"><div class="k">Cross-GPU &amp; Batch Parity</div><div class="v">0 bits</div><div class="s">L4 SM 8.9 == T4 SM 7.5 == CPU == B=1..32</div></div>
     <div class="kpi"><div class="k">7B Replay (S=64) &amp; Decode</div><div class="v">42.9 ms</div><div class="s">31.6–340.5 tok/s (S=1024: 558.7 ms)</div></div>
-    <div class="kpi"><div class="k">7B Quality (SmoothQuant)</div><div class="v">70.2% MMLU</div><div class="s">351/500 vs 360/500 BF16 &middot; 8.62 WT-2 (+3.65%)</div></div>
-    <div class="kpi"><div class="k">TS02 Rust / WASM (2L D=16)</div><div class="v">33.6 ms</div><div class="s">1,043+12 claims &middot; t=128 &middot; 243 KB WASM</div></div>
+    <div class="kpi"><div class="k">Commit-and-Prove Receipt</div><div class="v">256 bytes</div><div class="s">Ed25519 + MLE(logits)(r_fp) &middot; live L17/INT4 fraud proofs</div></div>
   </section>
 
   <div class="notice">
@@ -122,13 +123,22 @@ footer a { color: var(--accent); text-decoration: none; }
   </div>
 
   <section class="portals">
-    <a class="portal featured" href="./demo/">
+    <a class="portal featured" href="./ts03/">
       <div>
-        <div class="tag">Interactive &middot; Runs in Any Browser</div>
-        <h2>Live WebGPU &amp; Rust WASM TS02 Demo</h2>
-        <p>Panel 1 runs real 30-layer <code>SmolLM2-135M</code> exact-<code>INT8</code> Freivalds checks on your GPU. Panel 2 runs our compiled <code>243 KB</code> zero-dependency Rust <code>TS02</code> verifier in WebAssembly on a 2-layer <code>D=16</code> bundle (<code>1,269 KB</code> total, <code>1,043+12</code> claims, <code>t=128</code> queries, pinned digest) with 4 tamper attacks and custom <code>.ts02b</code> upload.</p>
+        <div class="tag">NEW &middot; Zero GPU &middot; Zero Downloaded Weights</div>
+        <h2>Live 30-Layer SmolLM2-135M TS03 Verifier</h2>
+        <p>Verify a real <code>2.38 MiB</code> zero-weight cryptographic proof of full 30-layer <code>SmolLM2-135M-Instruct</code> (<code>134.5M</code> params, <code>37,343</code> claims) in <code>~300 ms</code> in Rust WebAssembly against a hardcoded 32-byte digest, plus live browser WebCrypto Ed25519 commit-and-prove fraud proofs catching 1-bit Layer-17 edits and secret <code>INT4</code> downgrades.</p>
       </div>
-      <div class="cta">Launch Live Demo &rarr;</div>
+      <div class="cta">Verify 30-Layer Proof in Browser &rarr;</div>
+    </a>
+
+    <a class="portal" href="./demo/">
+      <div>
+        <div class="tag">Interactive &middot; Runs on Your GPU</div>
+        <h2>Live WebGPU Engine &amp; TS02 Demo</h2>
+        <p>Run real 30-layer <code>SmolLM2-135M</code> exact-<code>INT8</code> inference directly on your own browser GPU via WebGPU and toggle live Freivalds weight-drift cheats.</p>
+      </div>
+      <div class="cta">Launch WebGPU Demo &rarr;</div>
     </a>
 
     <a class="portal" href="./paper/">

@@ -4,7 +4,7 @@ use std::process;
 use std::time::Instant;
 use tokenscope_core::ts01::verify_ts01_proof_bytes;
 use tokenscope_core::ts02::verify_ts02_bundle_with_digest;
-use tokenscope_core::ts03::{verify_ts03_bundle_with_digest, MAGIC_TS03B};
+use tokenscope_core::ts03::{verify_ts03_bundle_pinned, MAGIC_TS03B};
 
 fn json_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
@@ -28,6 +28,8 @@ fn main() {
     let args: Vec<String> = env::args().collect();
     let mut path: Option<String> = None;
     let mut expected_digest: Option<String> = None;
+    let mut expected_prompt: Option<Vec<i32>> = None;
+    let mut allow_unpinned_ts03 = false;
     let mut allow_legacy_ts01 = false;
     let mut i = 1usize;
     while i < args.len() {
@@ -39,6 +41,29 @@ fn main() {
                 }
                 expected_digest = Some(args[i + 1].clone());
                 i += 2;
+            }
+            "--expected-prompt" => {
+                if i + 1 >= args.len() {
+                    eprintln!("--expected-prompt requires comma-separated token IDs");
+                    process::exit(1);
+                }
+                let parsed: Result<Vec<i32>, _> = args[i + 1]
+                    .split(',')
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| s.trim().parse::<i32>())
+                    .collect();
+                match parsed {
+                    Ok(v) if !v.is_empty() => expected_prompt = Some(v),
+                    _ => {
+                        eprintln!("Invalid --expected-prompt list: {}", args[i + 1]);
+                        process::exit(1);
+                    }
+                }
+                i += 2;
+            }
+            "--allow-unpinned-ts03" => {
+                allow_unpinned_ts03 = true;
+                i += 1;
             }
             "--allow-legacy-ts01" => {
                 allow_legacy_ts01 = true;
@@ -55,7 +80,7 @@ fn main() {
         }
     }
     let Some(file_path) = path else {
-        eprintln!("Usage: tokenscope-verify <path/to/bundle.ts02b> [--expected-digest <sha256_hex>] [--allow-legacy-ts01]");
+        eprintln!("Usage: tokenscope-verify <path/to/bundle.ts03b|.ts02b> --expected-digest <sha256_hex> [--expected-prompt 1,2,3] [--allow-unpinned-ts03] [--allow-legacy-ts01]");
         process::exit(1);
     };
     let bytes = fs::read(&file_path).unwrap_or_else(|e| {
@@ -65,7 +90,12 @@ fn main() {
 
     if bytes.len() >= 8 && &bytes[..8] == MAGIC_TS03B {
         let t0 = Instant::now();
-        let r = verify_ts03_bundle_with_digest(&bytes, expected_digest.as_deref());
+        let r = verify_ts03_bundle_pinned(
+            &bytes,
+            expected_digest.as_deref(),
+            expected_prompt.as_deref(),
+            allow_unpinned_ts03,
+        );
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         let fmt_i32s = |v: &[i32]| -> String {
             let mut s = String::from("[");
@@ -77,7 +107,7 @@ fn main() {
             s
         };
         println!(
-            "{{\"accepted\":{},\"spec_version\":\"TS03\",\"protocol_status\":\"zero_weight_basefold_fp2_pcs\",\"bundled_weight_bytes\":{},\"weight_openings_verified\":{},\"failed_check\":{},\"model_weight_digest\":{},\"weight_root\":{},\"prompt_len\":{},\"seq_tokens\":{},\"gen_tokens\":{},\"main_claims_verified\":{},\"inv_claims_verified\":{},\"weight_claims_verified\":{},\"bundle_kb\":{:.2},\"rust_verify_ms\":{:.2}}}",
+            "{{\"accepted\":{},\"spec_version\":\"TS03\",\"protocol_status\":\"zero_weight_basefold_fp2_pcs\",\"bundled_weight_bytes\":{},\"weight_openings_verified\":{},\"failed_check\":{},\"model_weight_digest\":{},\"weight_root\":{},\"prompt_len\":{},\"seq_tokens\":{},\"gen_tokens\":{},\"eval_fp\":[{},{}],\"eval_fp_str\":[\"{}\",\"{}\"],\"main_claims_verified\":{},\"inv_claims_verified\":{},\"weight_claims_verified\":{},\"bundle_kb\":{:.2},\"rust_verify_ms\":{:.2}}}",
             r.accepted,
             r.bundled_weight_bytes,
             r.accepted,
@@ -87,6 +117,10 @@ fn main() {
             r.prompt_len,
             fmt_i32s(&r.seq_tokens),
             fmt_i32s(&r.gen_tokens),
+            r.eval_fp[0],
+            r.eval_fp[1],
+            r.eval_fp[0],
+            r.eval_fp[1],
             r.main_claims_verified,
             r.inv_claims_verified,
             r.weight_claims_verified,

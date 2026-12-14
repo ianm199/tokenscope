@@ -56,7 +56,7 @@ fn run_verify_and_store(bytes: &[u8], expected_digest: Option<&str>) -> u32 {
     let json = if bytes.len() >= 8 && &bytes[..8] == MAGIC_TS03B {
         let r = verify_ts03_bundle_with_digest(bytes, expected_digest);
         format!(
-            "{{\"accepted\":{},\"spec_version\":\"TS03\",\"protocol_status\":\"zero_weight_basefold_fp2_pcs\",\"bundled_weight_bytes\":{},\"weight_openings_verified\":{},\"failed_check\":{},\"model_weight_digest\":{},\"weight_root\":{},\"prompt_len\":{},\"seq_tokens\":{},\"gen_tokens\":{},\"main_claims_verified\":{},\"inv_claims_verified\":{},\"weight_claims_verified\":{}}}",
+            "{{\"accepted\":{},\"spec_version\":\"TS03\",\"protocol_status\":\"zero_weight_basefold_fp2_pcs\",\"bundled_weight_bytes\":{},\"weight_openings_verified\":{},\"failed_check\":{},\"model_weight_digest\":{},\"weight_root\":{},\"prompt_len\":{},\"seq_tokens\":{},\"gen_tokens\":{},\"eval_fp\":[{},{}],\"eval_fp_str\":[\"{}\",\"{}\"],\"main_claims_verified\":{},\"inv_claims_verified\":{},\"weight_claims_verified\":{}}}",
             r.accepted,
             r.bundled_weight_bytes,
             r.accepted,
@@ -66,6 +66,10 @@ fn run_verify_and_store(bytes: &[u8], expected_digest: Option<&str>) -> u32 {
             r.prompt_len,
             fmt_i32s(&r.seq_tokens),
             fmt_i32s(&r.gen_tokens),
+            r.eval_fp[0],
+            r.eval_fp[1],
+            r.eval_fp[0],
+            r.eval_fp[1],
             r.main_claims_verified,
             r.inv_claims_verified,
             r.weight_claims_verified,

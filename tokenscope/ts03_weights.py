@@ -141,23 +141,27 @@ def build_ts03_weight_layout(arch: dict) -> WitnessArenaLayout:
     return WitnessArenaLayout(specs)
 
 
-def _i64_to_m61_u64(arr: np.ndarray) -> np.ndarray:
+def _i64_to_m61_u64(arr: np.ndarray, lo: int = -(1 << 31), hi: int = (1 << 31) - 1, name: str = "weight") -> np.ndarray:
     a = np.asarray(arr, dtype=np.int64)
+    if a.size > 0:
+        mn, mx = int(a.min()), int(a.max())
+        if mn < lo or mx > hi:
+            raise ValueError(f"{name}: value range [{mn}, {mx}] exceeds allowed [{lo}, {hi}]")
     r = np.remainder(a, P)
     return np.where(r < 0, r + P, r).astype(np.uint64)
 
 
-def _pad_mat_m61(arr_2d: np.ndarray, R_p: int, C_p: int) -> np.ndarray:
+def _pad_mat_m61(arr_2d: np.ndarray, R_p: int, C_p: int, lo: int = -(1 << 31), hi: int = (1 << 31) - 1, name: str = "mat") -> np.ndarray:
     R, C = arr_2d.shape
     out = np.zeros((R_p, C_p), dtype=np.uint64)
-    out[:R, :C] = _i64_to_m61_u64(arr_2d)
+    out[:R, :C] = _i64_to_m61_u64(arr_2d, lo=lo, hi=hi, name=name)
     return out.reshape(-1)
 
 
-def _pad_vec_m61(arr_1d: np.ndarray, L_p: int) -> np.ndarray:
+def _pad_vec_m61(arr_1d: np.ndarray, L_p: int, lo: int = -(1 << 31), hi: int = (1 << 31) - 1, name: str = "vec") -> np.ndarray:
     L = int(arr_1d.shape[0])
     out = np.zeros(L_p, dtype=np.uint64)
-    out[:L] = _i64_to_m61_u64(arr_1d)
+    out[:L] = _i64_to_m61_u64(arr_1d, lo=lo, hi=hi, name=name)
     return out
 
 
@@ -193,9 +197,9 @@ class PublicWeightCommitment:
             off = info["offset"]
             buf[off : off + info["raw_len"]] = vals_u64
 
-        _put("cos_q14", _pad_mat_m61(model.cos_q14[:rmp], rmp, hd_p))
-        _put("sin_q14", _pad_mat_m61(model.sin_q14[:rmp], rmp, hd_p))
-        _put("embed_q14", _pad_mat_m61(model.embed_q14, V_p, D_p))
+        _put("cos_q14", _pad_mat_m61(model.cos_q14[:rmp], rmp, hd_p, lo=-16384, hi=16384, name="cos_q14"))
+        _put("sin_q14", _pad_mat_m61(model.sin_q14[:rmp], rmp, hd_p, lo=-16384, hi=16384, name="sin_q14"))
+        _put("embed_q14", _pad_mat_m61(model.embed_q14, V_p, D_p, name="embed_q14"))
 
         proj_dims = (
             ("q_proj", D_p, D_p, 0),
@@ -208,17 +212,17 @@ class PublicWeightCommitment:
         )
         for l in range(model.n_layers):
             ld = model.layers[l]
-            _put(f"L{l}:in_ln_gamma", _pad_vec_m61(ld["in_ln_gamma"], D_p))
-            _put(f"L{l}:post_ln_gamma", _pad_vec_m61(ld["post_ln_gamma"], D_p))
+            _put(f"L{l}:in_ln_gamma", _pad_vec_m61(ld["in_ln_gamma"], D_p, name=f"L{l}:in_ln_gamma"))
+            _put(f"L{l}:post_ln_gamma", _pad_vec_m61(ld["post_ln_gamma"], D_p, name=f"L{l}:post_ln_gamma"))
             for pname, N_p, K_p, bit in proj_dims:
-                _put(f"L{l}:{pname}:w", _pad_mat_m61(ld[f"{pname}_w"], N_p, K_p))
-                _put(f"L{l}:{pname}:mw", _pad_vec_m61(ld[f"{pname}_mw"], N_p))
+                _put(f"L{l}:{pname}:w", _pad_mat_m61(ld[f"{pname}_w"], N_p, K_p, lo=-128, hi=127, name=f"L{l}:{pname}:w"))
+                _put(f"L{l}:{pname}:mw", _pad_vec_m61(ld[f"{pname}_mw"], N_p, lo=0, hi=(1 << 31) - 1, name=f"L{l}:{pname}:mw"))
                 if (bias_mask >> bit) & 1:
-                    _put(f"L{l}:{pname}:b", _pad_vec_m61(ld[f"{pname}_b"], N_p))
+                    _put(f"L{l}:{pname}:b", _pad_vec_m61(ld[f"{pname}_b"], N_p, name=f"L{l}:{pname}:b"))
 
-        _put("final_ln_gamma", _pad_vec_m61(model.final_ln_gamma, D_p))
-        _put("lm_head:w", _pad_mat_m61(model.lm_head_w, V_p, D_p))
-        _put("lm_head:mw", _pad_vec_m61(model.lm_head_mw, V_p))
+        _put("final_ln_gamma", _pad_vec_m61(model.final_ln_gamma, D_p, name="final_ln_gamma"))
+        _put("lm_head:w", _pad_mat_m61(model.lm_head_w, V_p, D_p, lo=-128, hi=127, name="lm_head:w"))
+        _put("lm_head:mw", _pad_vec_m61(model.lm_head_mw, V_p, lo=0, hi=(1 << 31) - 1, name="lm_head:mw"))
 
         if use_cuda:
             from tokenscope.ts03_cuda_pcs import CudaBaseFoldCommitment

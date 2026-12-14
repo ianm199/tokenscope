@@ -1,22 +1,33 @@
-# TokenScope (`v0.2.0`)
+# TokenScope (`v0.3.0`)
 
-**Deterministic Exact-`INT8` LLM Replay Auditing, Live `vLLM` Integration, and Composed `TS02` Reference Verifier**
+**Zero-Weight Cryptographic Proof of LLM Inference (`TS03`), Commit-and-Prove Signed Receipts (`TS03R`), and Deterministic Exact-`INT8` Replay Auditing**
 
 [![Live Site & Paper](https://img.shields.io/badge/Live_Demo_%26_Paper-GitHub_Pages-0b726b)](https://ianm199.github.io/tokenscope/)
+[![Live 30L TS03 Verifier](https://img.shields.io/badge/Live_30L_TS03_WASM_Verifier-SmolLM2--135M-186b45)](https://ianm199.github.io/tokenscope/ts03/)
 [![Spec TS02](https://img.shields.io/badge/Spec-TS02-186b45)](docs/SPEC.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-TokenScope replaces non-associative floating-point inference with associative exact-`INT8` / `Q14` integer arithmetic across every Transformer operation (9 fused NVRTC/CuPy CUDA kernels, `O(S)` 14-bit Flash-style integer attention, canonical 40-digit `Decimal` LUTs, and CPU IEEE-754 `float64` weight quantization). Because integer addition and fixed-point rounding are exact across batch sizes and GPU architectures, an independent auditor holding the prompt, tokenizer, and sampling parameters can verify a provider's completion via one parallel causal-prefill pass with **`0` soundness error, `0%` provider proving overhead, and `0` proof bytes**.
+TokenScope pairs an associative exact-`INT8` / `Q14` Transformer engine with **`TS03`**, a zero-weight cryptographic proof-of-inference protocol built on rate-`1/8` BaseFold PCS over `M61`/`F_{p^2}` and 4 GKR-LogUp projective rational-sum trees. A single `2.38 MiB` `.ts03b` bundle (**`0 bytes` of bundled model weights**) proves all **30 layers** (`134,515,008` parameters, `37,343` algebraic claims) of real **`HuggingFaceTB/SmolLM2-135M-Instruct`** inference and verifies in **`194.9 ms` native Rust** or **`297.7 ms` in `472 KB` browser WebAssembly** against one pinned 32-byte offline weight digest. At serving time, **`TS03R`** signs a `256`-byte RFC 8032 Ed25519 receipt binding `eval_fp = MLE(logits_q14)(r_fp)` (embedded natively inside every `TS03` proof) so any third party can convict 1-bit deep weight tampering or `INT4` downgrades on demand.
 
+- **Live 30-Layer Zero-Weight `TS03` Browser Verifier (Zero GPU, Zero Weights):** [https://ianm199.github.io/tokenscope/ts03/](https://ianm199.github.io/tokenscope/ts03/)
 - **Live Website & Paper:** [https://ianm199.github.io/tokenscope/](https://ianm199.github.io/tokenscope/)
-- **Interactive WebGPU + Compiled Rust WASM Verifier:** [https://ianm199.github.io/tokenscope/demo/](https://ianm199.github.io/tokenscope/demo/)
+- **Interactive WebGPU Engine Demo:** [https://ianm199.github.io/tokenscope/demo/](https://ianm199.github.io/tokenscope/demo/)
 - **Formal Technical Paper (HTML / PDF / LaTeX):** [https://ianm199.github.io/tokenscope/paper/](https://ianm199.github.io/tokenscope/paper/) · [`paper/tokenscope.pdf`](paper/tokenscope.pdf)
 - **Archived 28-Layer Auditor UI:** [https://ianm199.github.io/tokenscope/auditor/](https://ianm199.github.io/tokenscope/auditor/)
-- **Protocol & vLLM Specs:** [`docs/SPEC.md`](docs/SPEC.md) · [`docs/VLLM_INTEGRATION_SPEC.md`](docs/VLLM_INTEGRATION_SPEC.md)
+- **Roadmap & Specs:** [`ROADMAP.md`](ROADMAP.md) · [`docs/SPEC.md`](docs/SPEC.md) · [`docs/VLLM_INTEGRATION_SPEC.md`](docs/VLLM_INTEGRATION_SPEC.md)
 
 ---
 
 ## Verified Empirical Results (All Archived in `vectors/`)
+
+### 0. Zero-Weight `TS03` Proofs & Commit-and-Prove `TS03R` Receipts (`SmolLM2-135M-Instruct`)
+
+| Artifact (Archived in `vectors/`) | Measured Ground Truth |
+|---|---|
+| **Full 30-Layer `SmolLM2-135M-Instruct` (`honest_smollm2_30l.ts03b`, 1× L4 GPU)** | `134,515,008` real params (`D=576, D_ffn=1536, H=9, H_kv=3, V=49,152, S=16`), prompt `"The capital of France is"` -> `" Paris.\n\nThe capital of France is Paris.\n"` (`12` tokens). Offline weight commit (`2^29` `M61` arena): `111.95 s` -> digest `8729e7b6316047e91a1610132a56962c935dfc785e6deb47dc115de4182ec926`. Proof: **`2.38 MiB` (`2,496,739 B`)**, **`0 B` bundled weights**, **`36,724` witness + `619` weight = `37,343` claims**, proved in `655.6 s` on 1× L4, verified in **`194.93 ms` native Rust** and **`297.7 ms` warm in `472 KB` WebAssembly**. |
+| **4-Layer Truncated `SmolLM2-135M-Instruct` (`honest_smollm2_4l.ts03b`, 1× L4 GPU)** | `1,069.13 KB`, `0 B` bundled weights, `5,010` witness + `99` weight claims, proved in `50.59 s` on 1× L4, verified in **`51.29 ms` native Rust**. |
+| **Commit-and-Prove `TS03R` Signed Receipts (`smollm2_30l_receipts_and_attacks.json`)** | `256 B` RFC 8032 Ed25519 receipt binding `eval_fp = MLE(logits_q14)(r_fp)` (embedded directly inside `TS03`). Live `L17` 1-bit flip (`down_proj_w[0,351] ^= 1`, `344,051/786,432` logits shifted) and live `INT4` downgrade (`" the Latin Kingdom of France.\nsystem\n"`) both **cryptographically convicted** in Python and in live browser WebCrypto Ed25519 against WASM's verified `eval_fp`. |
+| **Soundness & Hardening Suites (`test_ts03_suite.py`, `cargo test --release`)** | Rate-`1/8` BaseFold (`t=128` queries: `~106`-bit query soundness in unique-decoding regime, `~85`-bit BCIKS20 fold-phase soundness at `N=2^29` over `F_{p^2}`). **`10/10` Cargo release tests** (including full 30L verification + 128-case parser fuzzing) and **`3/3` honest regimes + `29/29` dual Python+Rust attacks + `3/3` binary attacks + `TS03R` hardening suite** pass after Gate 2 red-team & Gate 5 Fable 5.2 audits. |
 
 ### 1. Throughput, Replay Scaling, and Cross-GPU Determinism
 
@@ -64,15 +75,17 @@ TokenScope replaces non-associative floating-point inference with associative ex
 ### 1. Zero-GPU Verification (CPU Suite + Native Rust CLI)
 
 ```bash
-# Run canonical LUT, F_{p^2} NTT, Ligero PCS (t=128), and 20-attack TS02 suite
+# Run TS03 zero-weight + TS03R receipt suite (29 dual attacks) and TS02 CPU suite
+python3 tokenscope/tests/test_ts03_suite.py
 python3 tokenscope/tests/test_cpu_suite.py
 
-# Build & run zero-dependency Rust verifier CLI with pinned expected model_digest
+# Build & run zero-dependency Rust verifier CLI on full 30-layer SmolLM2-135M (0 B bundled weights)
 cd crates/tokenscope-core
 cargo test --release
 cargo run --release --bin tokenscope-verify -- \
-  ../../vectors/honest_2layer_ts02.ts02b \
-  --expected-digest e6c3b990a7ab0718fbb5d3f75fb8ccc81e17151d90df62b49727c8c481bd80b2
+  ../../vectors/honest_smollm2_30l.ts03b \
+  --expected-digest 8729e7b6316047e91a1610132a56962c935dfc785e6deb47dc115de4182ec926 \
+  --expected-prompt 504,3575,282,4649,314
 ```
 
 ### 2. Production GPU Serving & Independent Replay Auditing

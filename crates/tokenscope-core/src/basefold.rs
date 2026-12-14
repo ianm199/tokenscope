@@ -2,7 +2,9 @@
 //!
 //! Mirrors `tokenscope/ts03_basefold.py` byte-for-byte:
 //!   - Rate-1/8 Reed-Solomon foldable code over F_{p^2} (p = 2^61 - 1, u^2 + 1 = 0)
-//!   - Fixed protocol constants: blowup = 8, num_queries = 128, fold_log = 3 (8-to-1 cosets)
+//!   - Fixed protocol constants: blowup = 8, num_queries = 128 (~106-bit query soundness in
+//!     the unique-decoding regime; ~85-bit BCIKS20 fold-phase soundness at N = 2^29 over F_{p^2}),
+//!     fold_log = 3 (8-to-1 cosets)
 //!   - Interleaved MSB-first degree-2 Sumcheck for K-to-1 batch evaluation
 //!   - Deduplicated bottom-up SHA-256 coset Merkle multi-proof verification
 
@@ -106,6 +108,9 @@ fn verify_coset_merkle_multi(
             if !v.is_canonical() {
                 return Err("non-canonical Fp2 element in opened coset".into());
             }
+        }
+        if idx >= (1u64 << 32) {
+            return Err("coset index exceeds u32".into());
         }
         cur_pairs.push((idx, bf_hash_leaf(idx as u32, coset)));
     }

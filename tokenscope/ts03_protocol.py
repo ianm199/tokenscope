@@ -253,7 +253,8 @@ def forward_with_witness_ts03(model: ExactInt8CpuModel, seq_tokens: list) -> dic
         g_sh = g64 >> 5
         r_g = g64 - (g_sh << 5)
         g_idx = g_sh + 32768
-        assert np.all((g_idx >= 0) & (g_idx < LUT_SIZE)), f"SiLU idx out of [0..65535]: [{int(g_idx.min())}, {int(g_idx.max())}]"
+        if not np.all((g_idx >= 0) & (g_idx < LUT_SIZE)):
+            raise ValueError(f"SiLU idx out of [0..65535]: [{int(g_idx.min())}, {int(g_idx.max())}]")
         s9 = model.luts["silu_q9"][g_idx].astype(np.int64)
         num_sw = s9 * up_l["y_q14"].astype(np.int64) + 256
         swiglu = (num_sw >> 9).astype(np.int32)
@@ -275,9 +276,9 @@ def forward_with_witness_ts03(model: ExactInt8CpuModel, seq_tokens: list) -> dic
 
 
 def _verify_matmul_no_weights(proof: dict, M: int, N: int, K: int, tr: TS02Transcript, tag: bytes):
-    m_bits = max(1, (M - 1).bit_length())
-    n_bits = max(1, (N - 1).bit_length())
-    k_bits = max(1, (K - 1).bit_length())
+    m_bits = _next_pow2(M).bit_length() - 1
+    n_bits = _next_pow2(N).bit_length() - 1
+    k_bits = _next_pow2(K).bit_length() - 1
 
     r_row = tr.squeeze_fp2_vec(tag + b":r_row", m_bits)
     r_col = tr.squeeze_fp2_vec(tag + b":r_col", n_bits)
@@ -1446,6 +1447,14 @@ def prove_ts03_inference(
         if verbose:
             print(f"  [TS03] 4x_gkr_logup_gpu={t_gkr_end - t_sc_end:.2f}s", flush=True)
 
+        from tokenscope.ts03_receipt import derive_receipt_fp_point, compute_logits_eval_fp
+        r_fp_v, r_fp_s, r_fp = derive_receipt_fp_point(
+            w_comm.model_weight_digest, list(prompt_tokens), list(gen_tokens), model.vocab_size
+        )
+        eval_fp = compute_logits_eval_fp(wit["logits_q14"], r_fp_v, r_fp_s, expected_shape=(S, model.vocab_size))
+        tr.absorb_fp2(b"receipt:eval_fp", eval_fp)
+        _add_main("lm_head:y_q14", r_fp, eval_fp)
+
         op_main = cuda_basefold_batch_open(comm_main, main_claims, tr, b"bf:main", num_queries=num_queries)
         t_om = time.perf_counter()
         op_wgt = cuda_basefold_batch_open(w_comm.comm, weight_claims, tr, b"bf:wgt", num_queries=num_queries)
@@ -1483,6 +1492,14 @@ def prove_ts03_inference(
         for nm, pt, v in mc3:
             _add_main({"qk": "exp_q_idx", "qv": "exp_q_val", "m": "m_exp"}[nm], pt, v)
 
+        from tokenscope.ts03_receipt import derive_receipt_fp_point, compute_logits_eval_fp
+        r_fp_v, r_fp_s, r_fp = derive_receipt_fp_point(
+            w_comm.model_weight_digest, list(prompt_tokens), list(gen_tokens), model.vocab_size
+        )
+        eval_fp = compute_logits_eval_fp(wit["logits_q14"], r_fp_v, r_fp_s, expected_shape=(S, model.vocab_size))
+        tr.absorb_fp2(b"receipt:eval_fp", eval_fp)
+        _add_main("lm_head:y_q14", r_fp, eval_fp)
+
         # 6. Final BaseFold PCS Openings (witness + pre-committed weights ONLY!)
         op_main = basefold_batch_open(comm_main, main_claims, tr, b"bf:main", num_queries=num_queries)
         op_wgt = basefold_batch_open(w_comm.comm, weight_claims, tr, b"bf:wgt", num_queries=num_queries)
@@ -1508,6 +1525,7 @@ def prove_ts03_inference(
         "lu_u16_c": lu_u16c_p,
         "lu_silu": lu_silu_p,
         "lu_exp": lu_exp_p,
+        "eval_fp": eval_fp,
         "op_main": op_main,
         "op_wgt": op_wgt,
         "stats": {
@@ -1527,8 +1545,9 @@ def verify_ts03_inference(
     expected_prompt_tokens: list = None,
     expected_gen_tokens: list = None,
     num_queries: int = BASEFOLD_NUM_QUERIES,
+    allow_unpinned: bool = False,
 ) -> dict:
-    """Verify a TS03 M2 proof with ZERO downloaded model weights."""
+    """Verify a TS03 proof with ZERO downloaded model weights."""
     t0 = time.perf_counter()
     if proof.get("spec_version") != "TS03":
         return {"accepted": False, "failed_check": "invalid_spec_version"}
@@ -1542,8 +1561,10 @@ def verify_ts03_inference(
     V = int(arch["vocab_size"])
     rmp = int(arch["rope_max_pos"])
     bias_mask = int(arch["bias_mask"])
-    if n_layers < 1 or D < 1 or D_ffn < 1 or H < 1 or H_kv < 1 or V < 1:
+    if n_layers < 1 or n_layers > 256 or D < 2 or D_ffn < 2 or H < 1 or H > 128 or H_kv < 1 or V < 2:
         return {"accepted": False, "failed_check": "invalid_arch"}
+    if bias_mask < 0 or (bias_mask & ~0x7F) != 0:
+        return {"accepted": False, "failed_check": "invalid_bias_mask"}
     if D % H != 0 or H % H_kv != 0 or rmp < 2 or (rmp & (rmp - 1)) != 0:
         return {"accepted": False, "failed_check": "invalid_arch_dims"}
     hd = D // H
@@ -1559,23 +1580,28 @@ def verify_ts03_inference(
     computed_digest = compute_ts03_weight_digest(arch, weight_root)
     if proof.get("model_weight_digest") != computed_digest:
         return {"accepted": False, "failed_check": "weight_digest_self_mismatch"}
-    if expected_weight_digest is not None and computed_digest != expected_weight_digest:
+    if expected_weight_digest is None:
+        if not allow_unpinned:
+            return {"accepted": False, "failed_check": "expected_weight_digest_required"}
+    elif computed_digest != expected_weight_digest:
         return {"accepted": False, "failed_check": "expected_weight_digest_mismatch"}
 
-    seq_tokens = list(proof["seq_tokens"])
-    gen_tokens = list(proof["gen_tokens"])
-    claimed_max = list(proof["claimed_max"])
+    seq_tokens = [int(x) for x in proof["seq_tokens"]]
+    gen_tokens = [int(x) for x in proof["gen_tokens"]]
+    claimed_max = [int(x) for x in proof["claimed_max"]]
     prompt_len = int(proof["prompt_len"])
     S, Sg, g0 = len(seq_tokens), len(gen_tokens), prompt_len - 1
 
-    if expected_prompt_tokens is not None:
-        exp_seq = list(expected_prompt_tokens) + list((expected_gen_tokens or gen_tokens)[:-1])
-        if seq_tokens != exp_seq or prompt_len != len(expected_prompt_tokens):
-            return {"accepted": False, "failed_check": "prompt_or_seq_tokens_mismatch"}
-    if expected_gen_tokens is not None and gen_tokens != list(expected_gen_tokens):
-        return {"accepted": False, "failed_check": "gen_tokens_mismatch"}
-    if len(claimed_max) != Sg or S < 2 or S > rmp or Sg == 0 or g0 < 0 or g0 + Sg > S:
+    if len(claimed_max) != Sg or S < 2 or S > rmp or Sg == 0 or prompt_len <= 0 or S != prompt_len + Sg - 1:
         return {"accepted": False, "failed_check": "invalid_token_lengths"}
+    if seq_tokens[prompt_len:] != gen_tokens[:-1]:
+        return {"accepted": False, "failed_check": "autoregressive_seq_gen_mismatch"}
+    if expected_prompt_tokens is not None:
+        exp_p = [int(x) for x in expected_prompt_tokens]
+        if prompt_len != len(exp_p) or seq_tokens[:prompt_len] != exp_p:
+            return {"accepted": False, "failed_check": "prompt_or_seq_tokens_mismatch"}
+    if expected_gen_tokens is not None and gen_tokens != [int(x) for x in expected_gen_tokens]:
+        return {"accepted": False, "failed_check": "gen_tokens_mismatch"}
     for tok in seq_tokens:
         if not (0 <= int(tok) < V):
             return {"accepted": False, "failed_check": "seq_token_out_of_range"}
@@ -1852,6 +1878,8 @@ def verify_ts03_inference(
         r_bh = r_swp[b_hi]
         pt_src0 = r_swp[:b_hi] + [FP2_ZERO] + r_swp[b_hi + 1 :]
         pt_src1 = r_swp[:b_hi] + [FP2_ONE] + r_swp[b_hi + 1 :]
+        if len(blk["swp_v"]) != 3:
+            return False, f"{prefix}: swp_v len != 3"
         v_swp, v_s0, v_s1 = [tuple(x) for x in blk["swp_v"]]
         exp_swp = fp2_add(fp2_mul(fp2_sub(FP2_ONE, r_bh), fp2_neg(v_s1)), fp2_mul(r_bh, v_s0))
         if v_swp != exp_swp:
@@ -1931,6 +1959,8 @@ def verify_ts03_inference(
         tot_hss = h_bits + 2 * s_bits
         rz_s1 = tr.squeeze_fp2_vec(ltag + b":sc1:rz", tot_hss)
         f_s1 = [tuple(x) for x in atp["sc1_fins"]]
+        if len(f_s1) != 6:
+            return False, f"L{l_idx}: sc1_fins len != 6"
         ok, msg, r_s1, exp_s1 = verify_general_sumcheck(FP2_ZERO, atp["sc1_polys"], f_s1, degree=4, k=tot_hss, tr=tr, tag=ltag + b":sc1")
         if not ok: return False, msg
         ver_eq_s1 = _eval_eq_point(rz_s1, r_s1)
@@ -2153,6 +2183,8 @@ def verify_ts03_inference(
 
         r_m1 = tr.squeeze_fp2_vec(ltag + b":res1", d_bits + s_bits)
         rv1 = [tuple(x) for x in lp["res1_vals"]]
+        if len(rv1) != 3:
+            return {"accepted": False, "failed_check": f"L{l}:res1_vals_len", "failed_layer": l}
         if fp2_add(rv1[0], rv1[1]) != rv1[2]:
             return {"accepted": False, "failed_check": f"L{l}:res1_mismatch", "failed_layer": l}
         for nm, v in zip((f"res_{l}", f"L{l}:o_proj:y_q14", f"L{l}:res_mid"), rv1):
@@ -2192,6 +2224,8 @@ def verify_ts03_inference(
 
         r_m2 = tr.squeeze_fp2_vec(ltag + b":res2", d_bits + s_bits)
         rv2 = [tuple(x) for x in lp["res2_vals"]]
+        if len(rv2) != 3:
+            return {"accepted": False, "failed_check": f"L{l}:res2_vals_len", "failed_layer": l}
         if fp2_add(rv2[0], rv2[1]) != rv2[2]:
             return {"accepted": False, "failed_check": f"L{l}:res2_mismatch", "failed_layer": l}
         for nm, v in zip((f"L{l}:res_mid", f"L{l}:down_proj:y_q14", f"res_{l + 1}"), rv2):
@@ -2285,6 +2319,18 @@ def verify_ts03_inference(
     for nm, pt, v in mc3:
         _add_main({"qk": "exp_q_idx", "qv": "exp_q_val", "m": "m_exp"}[nm], pt, v)
 
+    # 5b. Bind commit-and-prove receipt fingerprint eval_fp = MLE(lm_head:y_q14)(r_fp)
+    raw_efp = proof.get("eval_fp")
+    if not isinstance(raw_efp, (list, tuple)) or len(raw_efp) != 2:
+        return {"accepted": False, "failed_check": "missing_or_invalid_eval_fp"}
+    eval_fp = (int(raw_efp[0]), int(raw_efp[1]))
+    if not (0 <= eval_fp[0] < P and 0 <= eval_fp[1] < P):
+        return {"accepted": False, "failed_check": "non_canonical_eval_fp"}
+    from tokenscope.ts03_receipt import derive_receipt_fp_point
+    _, _, r_fp = derive_receipt_fp_point(computed_digest, seq_tokens[:prompt_len], gen_tokens, V)
+    tr.absorb_fp2(b"receipt:eval_fp", eval_fp)
+    _add_main("lm_head:y_q14", r_fp, eval_fp)
+
     # 6. Canonical < P check & verify BOTH BaseFold PCS Openings!
     for label, clist in (("main", main_claims), ("wgt", weight_claims)):
         for _, v in clist:
@@ -2302,6 +2348,11 @@ def verify_ts03_inference(
         "protocol_status": "zero_weight_basefold_gkr_logup_virtual_c_pcs",
         "bundled_weight_bytes": 0,
         "model_weight_digest": computed_digest,
+        "prompt_len": prompt_len,
+        "seq_tokens": seq_tokens,
+        "gen_tokens": gen_tokens,
+        "eval_fp": [eval_fp[0], eval_fp[1]],
+        "eval_fp_str": [str(eval_fp[0]), str(eval_fp[1])],
         "failed_check": None,
         "verify_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         "main_claims_verified": len(main_claims),

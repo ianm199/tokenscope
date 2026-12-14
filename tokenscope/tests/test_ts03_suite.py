@@ -25,7 +25,14 @@ from tokenscope.ts02_field import P, FP2_ZERO, FP2_ONE, fp2_add
 from tokenscope.ts02_protocol import ExactInt8CpuModel
 from tokenscope.ts03_weights import PublicWeightCommitment
 from tokenscope.ts03_protocol import prove_ts03_inference, verify_ts03_inference, forward_with_witness_ts03
-from tokenscope.ts03_codec import serialize_ts03_bundle
+from tokenscope.ts03_codec import serialize_ts03_bundle, deserialize_ts03_bundle
+from tokenscope.ts03_receipt import (
+    ed25519_public_key,
+    ed25519_verify,
+    issue_signed_receipt,
+    verify_signed_receipt,
+    verify_fraud_proof_against_receipt,
+)
 
 RUST_BIN = os.path.join(ROOT, "crates", "tokenscope-core", "target", "release", "tokenscope-verify")
 
@@ -164,6 +171,31 @@ def main():
     # A25: Tampered exp_diff clamping indicator ed_clamped in cm_fins[5]
     add_proof_attack("A25_tampered_exp_diff_clamp_bit", lambda p: p["layers"][0]["attn"]["cm_fins"].__setitem__(5, fp2_add(p["layers"][0]["attn"]["cm_fins"][5], FP2_ONE)))
 
+    # A26: Tampered embedded eval_fp claim (C2)
+    add_proof_attack("A26_tampered_embedded_eval_fp", lambda p: p.__setitem__("eval_fp", fp2_add(p["eval_fp"], FP2_ONE)))
+
+    # A27: Autoregressive seq_tokens/gen_tokens desync (C1 / V4C: seq_tokens[prompt_len] != gen_tokens[0])
+    add_proof_attack(
+        "A27_autoregressive_seq_gen_desync",
+        lambda p: p["seq_tokens"].__setitem__(p["prompt_len"], (p["gen_tokens"][0] + 1) % 32),
+        exp_prompt=None,
+        exp_gen=None,
+    )
+
+    # A28: Trailing context token injection (C1 / V4D: S > prompt_len + Sg - 1)
+    add_proof_attack(
+        "A28_trailing_context_token_injection",
+        lambda p: p["seq_tokens"].append(0),
+        exp_prompt=None,
+        exp_gen=None,
+    )
+
+    # A29: Unused bias_mask upper bit set (V7B2)
+    add_proof_attack(
+        "A29_bias_mask_unused_upper_bit",
+        lambda p: p["arch"].__setitem__("bias_mask", p["arch"]["bias_mask"] | 128),
+    )
+
     passed_rejects = 0
     for name, p_atk, raw_override, exp_dig, exp_p, exp_g in attacks:
         r_py = verify_ts03_inference(p_atk, expected_weight_digest=exp_dig, expected_prompt_tokens=exp_p, expected_gen_tokens=exp_g)
@@ -173,6 +205,101 @@ def main():
         assert not r_rs["accepted"], f"RUST ACCEPTED ATTACK {name}!"
         passed_rejects += 1
         print(f"  [OK] {name:38s} | py={r_py['failed_check']} | rs={r_rs['failed_check']}")
+
+    # H1: Unpinned verification must be rejected by default in BOTH Python and Rust!
+    r_unp_py = verify_ts03_inference(proof)
+    assert not r_unp_py["accepted"] and r_unp_py["failed_check"] == "expected_weight_digest_required", r_unp_py
+    r_unp_rs = run_rust_verify(bundle, expected_digest=None)
+    assert not r_unp_rs["accepted"] and r_unp_rs["failed_check"] == "expected_weight_digest_required", r_unp_rs
+    print("  [OK] H1_unpinned_rejected_by_default       | py=expected_weight_digest_required | rs=expected_weight_digest_required")
+
+    # Round-trip Python deserialization + negative element safety (V6_PY_NEG)
+    decoded = deserialize_ts03_bundle(bundle)
+    r_dec = verify_ts03_inference(decoded, expected_weight_digest=w_comm.model_weight_digest, expected_prompt_tokens=prompt)
+    assert r_dec["accepted"] and tuple(r_dec["eval_fp"]) == tuple(ver_rs["eval_fp"]), (r_dec, ver_rs)
+    p_neg = copy.deepcopy(proof)
+    p_neg["layers"][0]["in_norm"]["sq_sum"] = (-1, 0)
+    r_neg = verify_ts03_inference(p_neg, expected_weight_digest=w_comm.model_weight_digest)
+    assert not r_neg["accepted"], "Python accepted negative field element"
+    print(f"  [OK] V6_PY_NEG_and_codec_roundtrip         | eval_fp={r_dec['eval_fp']} | neg={r_neg['failed_check']}")
+
+    # TS03R Commit-and-Prove Receipt & Fraud Proof Adjudication Hardening Suite (C2, H2, H3, M1, V8D, V8F, V8G, V8H)
+    seed32 = b"tokenscope-test-provider-seed-32"
+    pub_hex = ed25519_public_key(seed32).hex()
+    w_full = forward_with_witness_ts03(m, prompt + gen[:-1])
+    honest_rcpt = issue_signed_receipt(
+        seed32, w_comm.model_weight_digest, prompt, gen, w_full["logits_q14"], m.vocab_size, sampling_seed=0, timestamp_ms=1700000000000
+    )
+    assert tuple(honest_rcpt["eval_fp"]) == tuple(ver_rs["eval_fp"]), "Receipt eval_fp != TS03 proven eval_fp!"
+
+    # 1. Honest receipt verifies & honest fraud adjudication does NOT convict
+    rv_ok = verify_signed_receipt(honest_rcpt, prompt, w_comm.model_weight_digest, pub_hex)
+    assert rv_ok["accepted"], rv_ok
+    fp_ok = verify_fraud_proof_against_receipt(
+        honest_rcpt, prompt, w_comm.model_weight_digest, pub_hex, ts03_bundle_bytes=bundle
+    )
+    assert not fp_ok["fraud_proven"] and fp_ok["reason"] == "receipt_consistent_with_verified_ts03_proof", fp_ok
+
+    # 2. C2: Cheated receipt with same gen_tokens but shifted logits_q14 IS convicted by the real TS03 bundle!
+    bad_logits = w_full["logits_q14"].copy()
+    bad_logits[0, 0] += 1
+    bad_fp_rcpt = issue_signed_receipt(
+        seed32, w_comm.model_weight_digest, prompt, gen, bad_logits, m.vocab_size, sampling_seed=0, timestamp_ms=1700000000001
+    )
+    fp_convict_fp = verify_fraud_proof_against_receipt(
+        bad_fp_rcpt, prompt, w_comm.model_weight_digest, pub_hex, ts03_bundle_bytes=bundle
+    )
+    assert fp_convict_fp["fraud_proven"] and fp_convict_fp["reason"] == "signed_eval_fp_contradicts_verified_ts03_proof", fp_convict_fp
+
+    # 3. C2: Cheated receipt with wrong greedy gen_tokens IS convicted, while corrupted TS03 bundle is NOT trusted!
+    bad_tok_rcpt = issue_signed_receipt(
+        seed32, w_comm.model_weight_digest, prompt, [gen[0], (gen[1] + 1) % 32], w_full["logits_q14"], m.vocab_size, sampling_seed=0, timestamp_ms=1700000000002
+    )
+    fp_convict_tok = verify_fraud_proof_against_receipt(
+        bad_tok_rcpt, prompt, w_comm.model_weight_digest, pub_hex, ts03_bundle_bytes=bundle
+    )
+    assert fp_convict_tok["fraud_proven"] and fp_convict_tok["reason"] == "signed_greedy_gen_tokens_contradict_verified_ts03_proof", fp_convict_tok
+    fp_bad_bundle = verify_fraud_proof_against_receipt(
+        bad_tok_rcpt, prompt, w_comm.model_weight_digest, pub_hex, ts03_bundle_bytes=bundle[:-1]
+    )
+    assert not fp_bad_bundle["fraud_proven"], fp_bad_bundle
+
+    # 4. H2: Different-length receipt does NOT get falsely convicted
+    w_short = forward_with_witness_ts03(m, prompt)
+    short_rcpt = issue_signed_receipt(
+        seed32, w_comm.model_weight_digest, prompt, [gen[0]], w_short["logits_q14"], m.vocab_size, sampling_seed=0, timestamp_ms=1700000000003
+    )
+    fp_len = verify_fraud_proof_against_receipt(
+        short_rcpt, prompt, w_comm.model_weight_digest, pub_hex, ts03_bundle_bytes=bundle
+    )
+    assert not fp_len["fraud_proven"] and fp_len["reason"] == "completion_length_mismatch_cannot_adjudicate", fp_len
+
+    # 5. V8H: Stochastic receipt (sampling_seed != 0) with different gen_tokens is NOT falsely convicted as greedy fraud
+    stoch_rcpt = issue_signed_receipt(
+        seed32, w_comm.model_weight_digest, prompt, [gen[0], (gen[1] + 1) % 32], w_full["logits_q14"], m.vocab_size, sampling_seed=42, timestamp_ms=1700000000004
+    )
+    fp_stoch = verify_fraud_proof_against_receipt(
+        stoch_rcpt, prompt, w_comm.model_weight_digest, pub_hex, ts03_bundle_bytes=bundle
+    )
+    assert not fp_stoch["fraud_proven"] and fp_stoch["reason"] == "stochastic_sampling_tokens_differ_cannot_convict_greedy", fp_stoch
+
+    # 6. M1 / V8G: Identity / small-order Ed25519 pubkey & nonce rejected
+    ident_pk = (1).to_bytes(32, "little")
+    assert not ed25519_verify(ident_pk, b"hello", ident_pk + bytes(32))
+
+    # 7. V8D: Tampered JSON metadata (prompt_sha256, prompt_len, eval_fp_str) rejected
+    for field, bad_val in [("prompt_sha256", "00" * 32), ("prompt_len", 999), ("eval_fp_str", ["0", "0"])]:
+        rm = copy.deepcopy(honest_rcpt)
+        rm[field] = bad_val
+        assert not verify_signed_receipt(rm, prompt, w_comm.model_weight_digest, pub_hex)["accepted"], f"Accepted tampered {field}"
+
+    # 8. V8F: sampling_seed / timestamp_ms mod 2^64 malleability rejected
+    for field in ("sampling_seed", "timestamp_ms"):
+        rm = copy.deepcopy(honest_rcpt)
+        rm[field] = rm[field] + (1 << 64)
+        assert not verify_signed_receipt(rm, prompt, w_comm.model_weight_digest, pub_hex)["accepted"], f"Accepted mod-2^64 {field}"
+
+    print("  [OK] TS03R_receipt_and_fraud_hardening     | C2+H2+H3+M1+V8D+V8F+V8G+V8H ALL PASSED")
 
     # Extra M2 real-model regime tests (Python + Rust): non-pow2 GQA=3 + S=5, and forced exp_diff > 65535 clamping!
     m_gqa = ExactInt8CpuModel(n_layers=2, D=48, D_ffn=64, H=6, H_kv=2, vocab_size=32, seed=11)

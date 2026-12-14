@@ -48,11 +48,23 @@ for (const fn of ["index.html", "sample_l4_session.json"]) {
   copyFile(path.join(ROOT, "auditor-ui", fn), path.join(OUT, "auditor", fn));
 }
 
-// 4. Live Browser WebGPU Demo + Real Rust/WASM TS02 Verifier
+// 4. Live Browser Zero-Weight TS03 Verifier (Full 30-Layer SmolLM2-135M, 0 B weights!)
+copyFile(path.join(ROOT, "webgpu", "ts03.html"), path.join(OUT, "ts03", "index.html"));
+for (const fn of [
+  "tokenscope_core.wasm",
+  "honest_smollm2_30l.ts03b",
+  "honest_smollm2_30l_meta.json",
+  "smollm2_30l_receipts_and_attacks.json",
+]) {
+  const src = path.join(ROOT, "webgpu", "wasm", fn);
+  if (fs.existsSync(src)) copyFile(src, path.join(OUT, "ts03", "wasm", fn));
+}
+
+// 4b. Live Browser WebGPU Demo + Real Rust/WASM TS02/TS03 Verifier
 for (const fn of ["index.html", "engine.js", "shaders.js", "tokenizer.js"]) {
   copyFile(path.join(ROOT, "webgpu", fn), path.join(OUT, "demo", fn));
 }
-for (const fn of ["tokenscope_core.wasm", "honest_2layer_ts02.ts02b"]) {
+for (const fn of ["tokenscope_core.wasm", "honest_2layer_ts02.ts02b", "honest_2layer_ts03.ts03b"]) {
   const src = path.join(ROOT, "webgpu", "wasm", fn);
   if (fs.existsSync(src)) copyFile(src, path.join(OUT, "demo", "wasm", fn));
 }

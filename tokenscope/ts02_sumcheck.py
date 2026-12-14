@@ -171,7 +171,7 @@ def verify_general_sumcheck(claimed_sum, polys: list, final_evals: list, degree:
     Caller must additionally check that eval_fn_scalar(*final_evals) == expected_final
     AND bind every final_eval to PCS or public parameters!
     """
-    if claimed_sum[0] >= P or claimed_sum[1] >= P:
+    if not (0 <= int(claimed_sum[0]) < P and 0 <= int(claimed_sum[1]) < P):
         return False, f"{tag.decode()}: non-canonical claimed_sum", [], FP2_ZERO
     tr.absorb_fp2(tag + b":sum", claimed_sum)
     if len(polys) != k:
@@ -183,7 +183,7 @@ def verify_general_sumcheck(claimed_sum, polys: list, final_evals: list, degree:
         if len(evs) != degree + 1:
             return False, f"{tag.decode()}: round {rnd} wrong degree", r_chal, FP2_ZERO
         for v in evs:
-            if v[0] >= P or v[1] >= P:
+            if not (0 <= int(v[0]) < P and 0 <= int(v[1]) < P):
                 return False, f"{tag.decode()}: non-canonical element in round {rnd}", r_chal, FP2_ZERO
         if fp2_add(evs[0], evs[1]) != exp:
             return False, f"{tag.decode()}: round {rnd} sum mismatch", r_chal, FP2_ZERO
@@ -193,7 +193,7 @@ def verify_general_sumcheck(claimed_sum, polys: list, final_evals: list, degree:
         exp = _lagrange_eval_fp2(evs, ch)
 
     for v in final_evals:
-        if v[0] >= P or v[1] >= P:
+        if not (0 <= int(v[0]) < P and 0 <= int(v[1]) < P):
             return False, f"{tag.decode()}: non-canonical final eval", r_chal, FP2_ZERO
     tr.absorb_fp2(tag + b":fin", final_evals)
     return True, "ok", r_chal, exp

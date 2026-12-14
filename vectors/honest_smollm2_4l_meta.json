@@ -35,13 +35,21 @@
     365
   ],
   "gen_text": " and (",
-  "bundle_bytes": 1095609,
+  "eval_fp": [
+    5408045465851969,
+    793440321275076998
+  ],
+  "eval_fp_str": [
+    "5408045465851969",
+    "793440321275076998"
+  ],
+  "bundle_bytes": 1094793,
   "bundled_weight_bytes": 0,
-  "weight_commit_s": 17.99,
-  "prove_s": 87.12,
+  "weight_commit_s": 45.65,
+  "prove_s": 50.6,
   "stats": {
-    "prove_ms": 87109.52,
-    "main_claims_n": 5009,
+    "prove_ms": 50586.02,
+    "main_claims_n": 5010,
     "inv_claims_n": 0,
     "weight_claims_n": 99,
     "w_main_elems": 33554432,

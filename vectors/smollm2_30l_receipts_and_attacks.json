@@ -20,15 +20,19 @@
     ],
     "sampling_seed": 0,
     "eval_fp": [
-      2052639134040833122,
-      1038361029373535046
+      1349969623341550670,
+      640191421970985365
+    ],
+    "eval_fp_str": [
+      "1349969623341550670",
+      "640191421970985365"
     ],
     "timestamp_ms": 1797280000000,
-    "provider_pubkey_hex": "e52fb222130a516176a469a8bcb7e91ffd7422c2cdc4c919490a4545dfb5127b",
-    "signature_hex": "acb3dabbd7a388d2ff03eb5c0ab57eef3fc9fa3936ba3506d0800507f87c06b008763b67b4b7dd143a61ed5015ffafadc99db69d8f980f780057463f214f7904",
+    "provider_pubkey_hex": "799f0bc95372b638703ee857b3f836b1d5c71359ff6bd620396b8032a747670d",
+    "signature_hex": "e9bc81413468032f8269b662900d9d845f6683c847033fdcbabd31749bd33d45f17c31f4717cf7668ee3b48d20dd3d25f7096e4597d7e6e657afa12739448108",
     "payload_bytes": 160,
     "receipt_wire_bytes": 256,
-    "issue_ms": 310.162
+    "issue_ms": 330.818
   },
   "live_l17_1bit_tamper": {
     "layer": 17,
@@ -59,92 +63,100 @@
       ],
       "sampling_seed": 0,
       "eval_fp": [
-        840455985544477508,
-        1499295788548570587
+        1348429184597197896,
+        36544975605577013
+      ],
+      "eval_fp_str": [
+        "1348429184597197896",
+        "36544975605577013"
       ],
       "timestamp_ms": 1797280000001,
-      "provider_pubkey_hex": "e52fb222130a516176a469a8bcb7e91ffd7422c2cdc4c919490a4545dfb5127b",
-      "signature_hex": "e286cd9d17c06e1f4fb03252acf8fba1ea7b364ed23f2347b761312bac2a69909964d6e1b964f7291e99bba2fb2de171fe7b3dd672b6fb974883970979ddc10e",
+      "provider_pubkey_hex": "799f0bc95372b638703ee857b3f836b1d5c71359ff6bd620396b8032a747670d",
+      "signature_hex": "18ad2c397754afad6e678b4c0e0903cefa5779f16123034a62152ebd2e40239c31f27a388144500e146642202c9b7d24f28e62078b5139ce36ee3ebee54eaa09",
       "payload_bytes": 160,
       "receipt_wire_bytes": 256,
-      "issue_ms": 307.209
+      "issue_ms": 318.758
     },
     "fraud_verdict": {
       "fraud_proven": true,
-      "reason": "signed_eval_fp_contradicts_verified_ts03_logits",
+      "reason": "signed_eval_fp_contradicts_verified_ts03_proof",
       "signed_fp": [
-        840455985544477508,
-        1499295788548570587
+        1348429184597197896,
+        36544975605577013
       ],
       "proven_fp": [
-        2052639134040833122,
-        1038361029373535046
+        1349969623341550670,
+        640191421970985365
       ]
     }
   },
   "live_int4_downgrade": {
     "gen_tokens": [
-      260,
-      5671,
-      8378,
-      282,
-      4649,
+      7042,
       30,
-      2,
-      198,
-      2,
-      1,
-      9690,
-      198
+      7042,
+      314,
+      253,
+      1109,
+      2240,
+      28,
+      284,
+      357,
+      314,
+      1478
     ],
-    "gen_text": " the Latin Kingdom of France.\nsystem\n",
+    "gen_text": " Paris. Paris is a great city, and it is home",
     "receipt": {
       "spec_version": "TS03R",
       "model_weight_digest": "8729e7b6316047e91a1610132a56962c935dfc785e6deb47dc115de4182ec926",
       "prompt_len": 5,
       "prompt_sha256": "669771446a7323f8217e4f023890f55e12b142270e9b9668a89dae5e77d52c08",
       "gen_tokens": [
-        260,
-        5671,
-        8378,
-        282,
-        4649,
+        7042,
         30,
-        2,
-        198,
-        2,
-        1,
-        9690,
-        198
+        7042,
+        314,
+        253,
+        1109,
+        2240,
+        28,
+        284,
+        357,
+        314,
+        1478
       ],
       "sampling_seed": 0,
       "eval_fp": [
-        1154051716734214291,
-        1679524762331895209
+        194417541608394334,
+        295960922903938605
+      ],
+      "eval_fp_str": [
+        "194417541608394334",
+        "295960922903938605"
       ],
       "timestamp_ms": 1797280000002,
-      "provider_pubkey_hex": "e52fb222130a516176a469a8bcb7e91ffd7422c2cdc4c919490a4545dfb5127b",
-      "signature_hex": "0ccc549fda11ba0c6328d269e42bd3eb520d2200893d4f412e5fbe2f69b71121b8e9eefd820321707c5ff112b86aa2f9fb564acbcd44f95c244aadea855bc200",
+      "provider_pubkey_hex": "799f0bc95372b638703ee857b3f836b1d5c71359ff6bd620396b8032a747670d",
+      "signature_hex": "14653af3dbe81800bd67c7be135c2f3c8a6fa43a7398bff8dc5340aba661d16d263ddbf488a3bbc6861fabae628eafbeafd7edaad0f945aa5df62ce4c889330b",
       "payload_bytes": 160,
       "receipt_wire_bytes": 256,
-      "issue_ms": 307.036
+      "issue_ms": 319.887
     },
     "fraud_verdict": {
       "fraud_proven": true,
-      "reason": "signed_gen_tokens_contradict_verified_ts03_proof",
+      "reason": "signed_greedy_gen_tokens_contradict_verified_ts03_proof",
       "signed_gen": [
-        260,
-        5671,
-        8378,
-        282,
-        4649,
+        7042,
         30,
-        2,
-        198,
-        2,
-        1,
-        9690,
-        198
+        7042,
+        314,
+        253,
+        1109,
+        2240,
+        28,
+        284,
+        357,
+        314,
+        1478
       ],
       "proven_gen": [
         7042,

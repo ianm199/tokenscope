@@ -21,8 +21,45 @@ const LUT_SIZE: usize = 65536;
 const Y_Q14_OFFSET: u64 = 1u64 << 30;
 const SCORE_OFFSET: i64 = 1i64 << 30;
 
-fn next_pow2(n: usize) -> usize {
-    if n <= 1 { 1 } else { n.next_power_of_two() }
+fn checked_next_pow2(n: usize) -> Result<usize, String> {
+    if n <= 1 {
+        Ok(1)
+    } else {
+        n.checked_next_power_of_two()
+            .ok_or_else(|| "layout size next_pow2 overflow".to_string())
+    }
+}
+
+fn cmul(a: usize, b: usize) -> Result<usize, String> {
+    a.checked_mul(b)
+        .ok_or_else(|| "layout size multiply overflow".to_string())
+}
+
+fn cadd(a: usize, b: usize) -> Result<usize, String> {
+    a.checked_add(b)
+        .ok_or_else(|| "layout size add overflow".to_string())
+}
+
+fn derive_receipt_fp_point(
+    weight_digest: &[u8; 32],
+    prompt_tokens: &[i32],
+    gen_tokens: &[i32],
+    s: usize,
+    vocab: usize,
+    s_bits: usize,
+    v_bits: usize,
+) -> Vec<Fp2> {
+    let mut tr = Ts02Transcript::new(b"TOKENSCOPE-TS03-RECEIPT-FP");
+    tr.absorb_bytes(b"w_digest", weight_digest);
+    tr.absorb_i32s(b"prompt", prompt_tokens);
+    tr.absorb_i32s(b"gen", gen_tokens);
+    tr.absorb_u64s(b"dims", &[s as u64, vocab as u64]);
+    let r_v = tr.squeeze_fp2_vec(b"fp:v", v_bits);
+    let r_s = tr.squeeze_fp2_vec(b"fp:s", s_bits);
+    let mut r_fp = Vec::with_capacity(v_bits + s_bits);
+    r_fp.extend_from_slice(&r_v);
+    r_fp.extend_from_slice(&r_s);
+    r_fp
 }
 
 fn bool_pt(val: usize, n_bits: usize) -> Vec<Fp2> {
@@ -148,12 +185,11 @@ struct ArenaLayout {
 }
 
 impl ArenaLayout {
-    fn new(specs: Vec<(String, usize)>) -> Self {
-        let mut indexed: Vec<(usize, String, usize)> = specs
-            .into_iter()
-            .enumerate()
-            .map(|(i, (nm, rl))| (i, nm, next_pow2(rl)))
-            .collect();
+    fn new(specs: Vec<(String, usize)>) -> Result<Self, String> {
+        let mut indexed: Vec<(usize, String, usize)> = Vec::with_capacity(specs.len());
+        for (i, (nm, rl)) in specs.into_iter().enumerate() {
+            indexed.push((i, nm, checked_next_pow2(rl)?));
+        }
         indexed.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(&b.0)));
 
         let mut slices = HashMap::new();
@@ -166,16 +202,16 @@ impl ArenaLayout {
                     log_len: sz.trailing_zeros() as usize,
                 },
             );
-            offset += sz;
+            offset = cadd(offset, sz)?;
         }
         let orig_total = offset.max(16);
-        let total_pow2 = next_pow2(orig_total);
+        let total_pow2 = checked_next_pow2(orig_total)?;
         let log_total = total_pow2.trailing_zeros() as usize;
-        Self {
+        Ok(Self {
             slices,
             total_pow2,
             log_total,
-        }
+        })
     }
 
     fn to_global(&self, name: &str, r_local: &[Fp2], val: Fp2) -> Result<(Vec<Fp2>, Fp2), String> {
@@ -232,19 +268,19 @@ fn build_weight_layout(
     vocab: usize,
     rmp: usize,
     bias_mask: u32,
-) -> ArenaLayout {
+) -> Result<ArenaLayout, String> {
     let hd = d / h;
-    let d_kv = h_kv * hd;
-    let d_p = next_pow2(d);
-    let dkv_p = next_pow2(d_kv);
-    let dffn_p = next_pow2(d_ffn);
-    let v_p = next_pow2(vocab);
-    let hd_p = next_pow2(hd);
+    let d_kv = cmul(h_kv, hd)?;
+    let d_p = checked_next_pow2(d)?;
+    let dkv_p = checked_next_pow2(d_kv)?;
+    let dffn_p = checked_next_pow2(d_ffn)?;
+    let v_p = checked_next_pow2(vocab)?;
+    let hd_p = checked_next_pow2(hd)?;
 
     let mut specs: Vec<(String, usize)> = vec![
-        ("cos_q14".into(), rmp * hd_p),
-        ("sin_q14".into(), rmp * hd_p),
-        ("embed_q14".into(), v_p * d_p),
+        ("cos_q14".into(), cmul(rmp, hd_p)?),
+        ("sin_q14".into(), cmul(rmp, hd_p)?),
+        ("embed_q14".into(), cmul(v_p, d_p)?),
     ];
     let proj_dims = [
         ("q_proj", d_p, d_p, 0u32),
@@ -259,7 +295,7 @@ fn build_weight_layout(
         specs.push((format!("L{}:in_ln_gamma", l), d_p));
         specs.push((format!("L{}:post_ln_gamma", l), d_p));
         for &(pname, np, kp, bit) in &proj_dims {
-            specs.push((format!("L{}:{}:w", l, pname), np * kp));
+            specs.push((format!("L{}:{}:w", l, pname), cmul(np, kp)?));
             specs.push((format!("L{}:{}:mw", l, pname), np));
             if ((bias_mask >> bit) & 1) != 0 {
                 specs.push((format!("L{}:{}:b", l, pname), np));
@@ -267,7 +303,7 @@ fn build_weight_layout(
         }
     }
     specs.push(("final_ln_gamma".into(), d_p));
-    specs.push(("lm_head:w".into(), v_p * d_p));
+    specs.push(("lm_head:w".into(), cmul(v_p, d_p)?));
     specs.push(("lm_head:mw".into(), v_p));
     ArenaLayout::new(specs)
 }
@@ -281,149 +317,166 @@ fn build_main_layout(
     vocab: usize,
     s: usize,
     sg: usize,
-) -> (ArenaLayout, ArenaLayout, HashMap<String, u64>) {
+) -> Result<(ArenaLayout, ArenaLayout, HashMap<String, u64>), String> {
     let hd = d / h;
-    let d_kv = h_kv * hd;
-    let s_p = next_pow2(s);
-    let sg_p = next_pow2(sg);
-    let d_p = next_pow2(d);
-    let dkv_p = next_pow2(d_kv);
-    let dffn_p = next_pow2(d_ffn);
-    let v_p = next_pow2(vocab);
-    let h_p = next_pow2(h);
-    let hkv_p = next_pow2(h_kv);
-    let hd_p = next_pow2(hd);
+    let d_kv = cmul(h_kv, hd)?;
+    let s_p = checked_next_pow2(s)?;
+    let sg_p = checked_next_pow2(sg)?;
+    let d_p = checked_next_pow2(d)?;
+    let dkv_p = checked_next_pow2(d_kv)?;
+    let dffn_p = checked_next_pow2(d_ffn)?;
+    let v_p = checked_next_pow2(vocab)?;
+    let h_p = checked_next_pow2(h)?;
+    let hkv_p = checked_next_pow2(h_kv)?;
+    let hd_p = checked_next_pow2(hd)?;
+
+    let sd_p = cmul(s_p, d_p)?;
+    let sdkv_p = cmul(s_p, dkv_p)?;
+    let sdffn_p = cmul(s_p, dffn_p)?;
+    let sh_p = cmul(s_p, h_p)?;
+    let shkv_p = cmul(s_p, hkv_p)?;
+    let hs_p = cmul(h_p, s_p)?;
+    let hss_p = cmul(hs_p, s_p)?;
+    let hshd_p = cmul(hs_p, hd_p)?;
+    let sgv_p = cmul(sg_p, v_p)?;
 
     let mut u16_s: Vec<(String, usize)> = Vec::new();
     let mut u16_b: HashMap<String, u64> = HashMap::new();
-    let mut oth: Vec<(String, usize)> = vec![("res_0".into(), s_p * d_p)];
+    let mut oth: Vec<(String, usize)> = vec![("res_0".into(), sd_p)];
 
     let add_u = |u16_s: &mut Vec<(String, usize)>, u16_b: &mut HashMap<String, u64>, name: String, len: usize, upper: u64| {
         u16_b.insert(name.clone(), upper);
         u16_s.push((name, len));
     };
 
-    let add_aq = |u16_s: &mut Vec<(String, usize)>, u16_b: &mut HashMap<String, u64>, oth: &mut Vec<(String, usize)>, pfx: &str, rp: usize, cp: usize| {
-        oth.push((format!("{}:x_i8", pfx), rp * cp));
+    let add_aq = |u16_s: &mut Vec<(String, usize)>, u16_b: &mut HashMap<String, u64>, oth: &mut Vec<(String, usize)>, pfx: &str, rp: usize, cp: usize| -> Result<(), String> {
+        let rc = cmul(rp, cp)?;
+        oth.push((format!("{}:x_i8", pfx), rc));
         oth.push((format!("{}:step", pfx), rp));
-        oth.push((format!("{}:qrem", pfx), rp * cp));
-        oth.push((format!("{}:sgn", pfx), rp * cp));
-        oth.push((format!("{}:abs_h", pfx), rp * cp));
-        add_u(u16_s, u16_b, format!("{}:x_off", pfx), rp * cp, 254);
+        oth.push((format!("{}:qrem", pfx), rc));
+        oth.push((format!("{}:sgn", pfx), rc));
+        oth.push((format!("{}:abs_h", pfx), rc));
+        add_u(u16_s, u16_b, format!("{}:x_off", pfx), rc, 254);
         add_u(u16_s, u16_b, format!("{}:step_m1_lo", pfx), rp, 65535);
         add_u(u16_s, u16_b, format!("{}:step_m1_hi", pfx), rp, 255);
-        add_u(u16_s, u16_b, format!("{}:s_neg", pfx), rp * cp, 1);
-        add_u(u16_s, u16_b, format!("{}:qrem_p_lo", pfx), rp * cp, 65535);
-        add_u(u16_s, u16_b, format!("{}:qrem_p_hi", pfx), rp * cp, 511);
-        add_u(u16_s, u16_b, format!("{}:qrem_m_lo", pfx), rp * cp, 65535);
-        add_u(u16_s, u16_b, format!("{}:qrem_m_hi", pfx), rp * cp, 511);
-        add_u(u16_s, u16_b, format!("{}:ab_p_lo", pfx), rp * cp, 65535);
-        add_u(u16_s, u16_b, format!("{}:ab_p_hi", pfx), rp * cp, 16383);
-        add_u(u16_s, u16_b, format!("{}:ab_m_lo", pfx), rp * cp, 65535);
-        add_u(u16_s, u16_b, format!("{}:ab_m_hi", pfx), rp * cp, 32767);
+        add_u(u16_s, u16_b, format!("{}:s_neg", pfx), rc, 1);
+        add_u(u16_s, u16_b, format!("{}:qrem_p_lo", pfx), rc, 65535);
+        add_u(u16_s, u16_b, format!("{}:qrem_p_hi", pfx), rc, 511);
+        add_u(u16_s, u16_b, format!("{}:qrem_m_lo", pfx), rc, 65535);
+        add_u(u16_s, u16_b, format!("{}:qrem_m_hi", pfx), rc, 511);
+        add_u(u16_s, u16_b, format!("{}:ab_p_lo", pfx), rc, 65535);
+        add_u(u16_s, u16_b, format!("{}:ab_p_hi", pfx), rc, 16383);
+        add_u(u16_s, u16_b, format!("{}:ab_m_lo", pfx), rc, 65535);
+        add_u(u16_s, u16_b, format!("{}:ab_m_hi", pfx), rc, 32767);
+        Ok(())
     };
 
-    let add_lin = |u16_s: &mut Vec<(String, usize)>, u16_b: &mut HashMap<String, u64>, oth: &mut Vec<(String, usize)>, pfx: &str, np: usize, kp: usize, own_in: bool| {
+    let add_lin = |u16_s: &mut Vec<(String, usize)>, u16_b: &mut HashMap<String, u64>, oth: &mut Vec<(String, usize)>, pfx: &str, np: usize, kp: usize, own_in: bool| -> Result<(), String> {
         if own_in {
-            add_aq(u16_s, u16_b, oth, pfx, s_p, kp);
+            add_aq(u16_s, u16_b, oth, pfx, s_p, kp)?;
         }
-        oth.push((format!("{}:y_i32", pfx), s_p * np));
-        oth.push((format!("{}:y_q14", pfx), s_p * np));
-        add_u(u16_s, u16_b, format!("{}:r_hi", pfx), s_p * np, 63);
-        add_u(u16_s, u16_b, format!("{}:r_lo", pfx), s_p * np, 65535);
-        add_u(u16_s, u16_b, format!("{}:y_hi", pfx), s_p * np, 32767);
-        add_u(u16_s, u16_b, format!("{}:y_lo", pfx), s_p * np, 65535);
+        let sn = cmul(s_p, np)?;
+        oth.push((format!("{}:y_i32", pfx), sn));
+        oth.push((format!("{}:y_q14", pfx), sn));
+        add_u(u16_s, u16_b, format!("{}:r_hi", pfx), sn, 63);
+        add_u(u16_s, u16_b, format!("{}:r_lo", pfx), sn, 65535);
+        add_u(u16_s, u16_b, format!("{}:y_hi", pfx), sn, 32767);
+        add_u(u16_s, u16_b, format!("{}:y_lo", pfx), sn, 65535);
+        Ok(())
     };
 
     let add_rms = |u16_s: &mut Vec<(String, usize)>, u16_b: &mut HashMap<String, u64>, oth: &mut Vec<(String, usize)>, pfx: &str| {
-        oth.push((format!("{}:h_q12", pfx), s_p * d_p));
-        add_u(u16_s, u16_b, format!("{}:r_q12", pfx), s_p * d_p, 3);
-        add_u(u16_s, u16_b, format!("{}:h_q12_lo", pfx), s_p * d_p, 65535);
-        add_u(u16_s, u16_b, format!("{}:h_q12_hi", pfx), s_p * d_p, 32767);
+        oth.push((format!("{}:h_q12", pfx), sd_p));
+        add_u(u16_s, u16_b, format!("{}:r_q12", pfx), sd_p, 3);
+        add_u(u16_s, u16_b, format!("{}:h_q12_lo", pfx), sd_p, 65535);
+        add_u(u16_s, u16_b, format!("{}:h_q12_hi", pfx), sd_p, 32767);
         oth.push((format!("{}:sum_sq", pfx), s_p));
         oth.push((format!("{}:inv_rms", pfx), s_p));
-        oth.push((format!("{}:normed", pfx), s_p * d_p));
-        oth.push((format!("{}:out_q14", pfx), s_p * d_p));
-        add_u(u16_s, u16_b, format!("{}:rem_n", pfx), s_p * d_p, 16383);
-        add_u(u16_s, u16_b, format!("{}:rem_g", pfx), s_p * d_p, 16383);
-        add_u(u16_s, u16_b, format!("{}:n_lo", pfx), s_p * d_p, 65535);
-        add_u(u16_s, u16_b, format!("{}:n_hi", pfx), s_p * d_p, 32767);
+        oth.push((format!("{}:normed", pfx), sd_p));
+        oth.push((format!("{}:out_q14", pfx), sd_p));
+        add_u(u16_s, u16_b, format!("{}:rem_n", pfx), sd_p, 16383);
+        add_u(u16_s, u16_b, format!("{}:rem_g", pfx), sd_p, 16383);
+        add_u(u16_s, u16_b, format!("{}:n_lo", pfx), sd_p, 65535);
+        add_u(u16_s, u16_b, format!("{}:n_hi", pfx), sd_p, 32767);
     };
 
     for l in 0..n_layers {
         add_rms(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:in_norm", l));
-        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:q_proj", l), d_p, d_p, true);
-        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:k_proj", l), dkv_p, d_p, false);
-        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:v_proj", l), dkv_p, d_p, false);
-        for (rpfx, dim_p) in [(format!("L{}:q_rope", l), d_p), (format!("L{}:k_rope", l), dkv_p)] {
-            oth.push((format!("{}:rot", rpfx), s_p * dim_p));
-            oth.push((format!("{}:swap", rpfx), s_p * dim_p));
-            add_u(&mut u16_s, &mut u16_b, format!("{}:rem", rpfx), s_p * dim_p, 16383);
+        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:q_proj", l), d_p, d_p, true)?;
+        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:k_proj", l), dkv_p, d_p, false)?;
+        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:v_proj", l), dkv_p, d_p, false)?;
+        for (rpfx, sdim_p) in [(format!("L{}:q_rope", l), sd_p), (format!("L{}:k_rope", l), sdkv_p)] {
+            oth.push((format!("{}:rot", rpfx), sdim_p));
+            oth.push((format!("{}:swap", rpfx), sdim_p));
+            add_u(&mut u16_s, &mut u16_b, format!("{}:rem", rpfx), sdim_p, 16383);
         }
-        add_aq(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:qaq", l), s_p * h_p, hd_p);
-        add_aq(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:kaq", l), s_p * hkv_p, hd_p);
-        oth.push((format!("L{}:qk_i32", l), h_p * s_p * s_p));
-        oth.push((format!("L{}:t1", l), h_p * s_p * s_p));
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:rem_t1", l), h_p * s_p * s_p, 65535);
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:t1_lo", l), h_p * s_p * s_p, 65535);
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:t1_hi", l), h_p * s_p * s_p, 32767);
-        oth.push((format!("L{}:score", l), h_p * s_p * s_p));
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:rem_sc", l), h_p * s_p * s_p, 16383);
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:sc_lo", l), h_p * s_p * s_p, 65535);
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:sc_hi", l), h_p * s_p * s_p, 32767);
-        oth.push((format!("L{}:max_s", l), h_p * s_p));
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:exp_diff", l), h_p * s_p * s_p, 65535);
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:ed_clamped", l), h_p * s_p * s_p, 1);
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:ed_ov_lo", l), h_p * s_p * s_p, 65535);
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:ed_ov_hi", l), h_p * s_p * s_p, 32767);
-        oth.push((format!("L{}:exp_w_raw", l), h_p * s_p * s_p));
-        oth.push((format!("L{}:exp_w", l), h_p * s_p * s_p));
-        oth.push((format!("L{}:denom", l), h_p * s_p));
-        oth.push((format!("L{}:acc_v", l), h_p * s_p * hd_p));
-        oth.push((format!("L{}:r_attn", l), h_p * s_p * hd_p));
-        oth.push((format!("L{}:sgn_a", l), h_p * s_p * hd_p));
-        oth.push((format!("L{}:abs_acc", l), h_p * s_p * hd_p));
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:s_neg_a", l), h_p * s_p * hd_p, 1);
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:aa_lo", l), h_p * s_p * hd_p, 65535);
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:aa_mid", l), h_p * s_p * hd_p, 65535);
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:aa_hi", l), h_p * s_p * hd_p, 65535);
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:ra_p_hi", l), h_p * s_p * hd_p, 65535);
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:ra_p_lo", l), h_p * s_p * hd_p, 65535);
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:ra_m_hi", l), h_p * s_p * hd_p, 65535);
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:ra_m_lo", l), h_p * s_p * hd_p, 65535);
-        oth.push((format!("L{}:attn_out", l), s_p * d_p));
-        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:o_proj", l), d_p, d_p, true);
-        oth.push((format!("L{}:res_mid", l), s_p * d_p));
+        add_aq(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:qaq", l), sh_p, hd_p)?;
+        add_aq(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:kaq", l), shkv_p, hd_p)?;
+        oth.push((format!("L{}:qk_i32", l), hss_p));
+        oth.push((format!("L{}:t1", l), hss_p));
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:rem_t1", l), hss_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:t1_lo", l), hss_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:t1_hi", l), hss_p, 32767);
+        oth.push((format!("L{}:score", l), hss_p));
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:rem_sc", l), hss_p, 16383);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:sc_lo", l), hss_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:sc_hi", l), hss_p, 32767);
+        oth.push((format!("L{}:max_s", l), hs_p));
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:exp_diff", l), hss_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:ed_clamped", l), hss_p, 1);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:ed_ov_lo", l), hss_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:ed_ov_hi", l), hss_p, 32767);
+        oth.push((format!("L{}:exp_w_raw", l), hss_p));
+        oth.push((format!("L{}:exp_w", l), hss_p));
+        oth.push((format!("L{}:denom", l), hs_p));
+        oth.push((format!("L{}:acc_v", l), hshd_p));
+        oth.push((format!("L{}:r_attn", l), hshd_p));
+        oth.push((format!("L{}:sgn_a", l), hshd_p));
+        oth.push((format!("L{}:abs_acc", l), hshd_p));
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:s_neg_a", l), hshd_p, 1);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:aa_lo", l), hshd_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:aa_mid", l), hshd_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:aa_hi", l), hshd_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:ra_p_hi", l), hshd_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:ra_p_lo", l), hshd_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:ra_m_hi", l), hshd_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:ra_m_lo", l), hshd_p, 65535);
+        oth.push((format!("L{}:attn_out", l), sd_p));
+        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:o_proj", l), d_p, d_p, true)?;
+        oth.push((format!("L{}:res_mid", l), sd_p));
         add_rms(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:post_norm", l));
-        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:gate_proj", l), dffn_p, d_p, true);
-        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:up_proj", l), dffn_p, d_p, false);
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:silu_idx", l), s_p * dffn_p, 65535);
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:r_g", l), s_p * dffn_p, 31);
-        oth.push((format!("L{}:silu_val", l), s_p * dffn_p));
-        oth.push((format!("L{}:swiglu_q14", l), s_p * dffn_p));
-        add_u(&mut u16_s, &mut u16_b, format!("L{}:rem_sw", l), s_p * dffn_p, 511);
-        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:down_proj", l), d_p, dffn_p, true);
-        oth.push((format!("res_{}", l + 1), s_p * d_p));
+        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:gate_proj", l), dffn_p, d_p, true)?;
+        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:up_proj", l), dffn_p, d_p, false)?;
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:silu_idx", l), sdffn_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:r_g", l), sdffn_p, 31);
+        oth.push((format!("L{}:silu_val", l), sdffn_p));
+        oth.push((format!("L{}:swiglu_q14", l), sdffn_p));
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:rem_sw", l), sdffn_p, 511);
+        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:down_proj", l), d_p, dffn_p, true)?;
+        oth.push((format!("res_{}", l + 1), sd_p));
     }
 
     add_rms(&mut u16_s, &mut u16_b, &mut oth, "final_norm");
-    add_lin(&mut u16_s, &mut u16_b, &mut oth, "lm_head", v_p, d_p, true);
-    add_u(&mut u16_s, &mut u16_b, "am_hi".into(), sg_p * v_p, 16383);
-    add_u(&mut u16_s, &mut u16_b, "am_lo".into(), sg_p * v_p, 65535);
+    add_lin(&mut u16_s, &mut u16_b, &mut oth, "lm_head", v_p, d_p, true)?;
+    add_u(&mut u16_s, &mut u16_b, "am_hi".into(), sgv_p, 16383);
+    add_u(&mut u16_s, &mut u16_b, "am_lo".into(), sgv_p, 65535);
 
-    let u16_inner = ArenaLayout::new(u16_s);
+    let silu_q_len = checked_next_pow2(cmul(n_layers, sdffn_p)?)?;
+    let exp_q_len = checked_next_pow2(cmul(n_layers, hss_p)?)?;
+
+    let u16_inner = ArenaLayout::new(u16_s)?;
     let mut top = Vec::with_capacity(oth.len() + 9);
     top.push(("U16_POOL".into(), u16_inner.total_pow2));
     top.extend(oth);
     top.push(("m_u16".into(), LUT_SIZE));
     top.push(("m_u16_c".into(), LUT_SIZE));
-    top.push(("silu_q_idx".into(), next_pow2(n_layers * s_p * dffn_p)));
-    top.push(("silu_q_val".into(), next_pow2(n_layers * s_p * dffn_p)));
+    top.push(("silu_q_idx".into(), silu_q_len));
+    top.push(("silu_q_val".into(), silu_q_len));
     top.push(("m_silu".into(), LUT_SIZE));
-    top.push(("exp_q_idx".into(), next_pow2(n_layers * h_p * s_p * s_p)));
-    top.push(("exp_q_val".into(), next_pow2(n_layers * h_p * s_p * s_p)));
+    top.push(("exp_q_idx".into(), exp_q_len));
+    top.push(("exp_q_val".into(), exp_q_len));
     top.push(("m_exp".into(), LUT_SIZE));
-    (ArenaLayout::new(top), u16_inner, u16_b)
+    Ok((ArenaLayout::new(top)?, u16_inner, u16_b))
 }
 
 // ---------- Binary Reader ----------
@@ -798,17 +851,31 @@ pub struct Ts03VerifyResult {
     pub prompt_len: usize,
     pub seq_tokens: Vec<i32>,
     pub gen_tokens: Vec<i32>,
+    pub eval_fp: [u64; 2],
 }
 
-pub fn verify_ts03_bundle(data: &[u8]) -> Ts03VerifyResult {
-    verify_ts03_bundle_with_digest(data, None)
+pub fn verify_ts03_bundle(data: &[u8], expected_weight_digest: &str) -> Ts03VerifyResult {
+    verify_ts03_bundle_pinned(data, Some(expected_weight_digest), None, false)
+}
+
+pub fn verify_ts03_bundle_unpinned_insecure(data: &[u8]) -> Ts03VerifyResult {
+    verify_ts03_bundle_pinned(data, None, None, true)
 }
 
 pub fn verify_ts03_bundle_with_digest(
     data: &[u8],
     expected_weight_digest: Option<&str>,
 ) -> Ts03VerifyResult {
-    match verify_ts03_bundle_inner(data, expected_weight_digest) {
+    verify_ts03_bundle_pinned(data, expected_weight_digest, None, false)
+}
+
+pub fn verify_ts03_bundle_pinned(
+    data: &[u8],
+    expected_weight_digest: Option<&str>,
+    expected_prompt_tokens: Option<&[i32]>,
+    allow_unpinned: bool,
+) -> Ts03VerifyResult {
+    match verify_ts03_bundle_inner(data, expected_weight_digest, expected_prompt_tokens, allow_unpinned) {
         Ok(res) => res,
         Err(msg) => Ts03VerifyResult {
             accepted: false,
@@ -822,6 +889,7 @@ pub fn verify_ts03_bundle_with_digest(
             prompt_len: 0,
             seq_tokens: Vec::new(),
             gen_tokens: Vec::new(),
+            eval_fp: [0, 0],
         },
     }
 }
@@ -829,6 +897,8 @@ pub fn verify_ts03_bundle_with_digest(
 fn verify_ts03_bundle_inner(
     data: &[u8],
     expected_weight_digest: Option<&str>,
+    expected_prompt_tokens: Option<&[i32]>,
+    allow_unpinned: bool,
 ) -> Result<Ts03VerifyResult, String> {
     let mut r = Rdr::new(data);
     if r.take(8)? != MAGIC_TS03B {
@@ -845,14 +915,17 @@ fn verify_ts03_bundle_inner(
     let rmp = r.u32()? as usize;
     let bias_mask = r.u32()?;
 
-    if n_layers == 0 || n_layers > 256 || d == 0 || d_ffn == 0 || h == 0 || h > 128 || h_kv == 0 || vocab == 0 {
+    if n_layers == 0 || n_layers > 256 || d < 2 || d_ffn < 2 || h == 0 || h > 128 || h_kv == 0 || vocab < 2 {
         return Err("invalid TS03 architecture dimensions".into());
+    }
+    if (bias_mask & !0x7f) != 0 {
+        return Err("invalid TS03 bias_mask unused upper bits set".into());
     }
     if d % h != 0 || h % h_kv != 0 || rmp < 2 || !rmp.is_power_of_two() {
         return Err("invalid TS03 divisibility or rope_max_pos".into());
     }
     let hd = d / h;
-    let d_kv = h_kv * hd;
+    let d_kv = cmul(h_kv, hd)?;
     let gqa = h / h_kv;
     if hd < 2 || !hd.is_power_of_two() {
         return Err("invalid head_dim (must be power of two, hd >= 2)".into());
@@ -884,9 +957,16 @@ fn verify_ts03_bundle_inner(
     }
     let digest_hex = to_hex(&computed_digest);
     let wroot_hex = to_hex(&weight_root);
-    if let Some(exp) = expected_weight_digest {
-        if digest_hex != exp {
-            return Err("expected_weight_digest_mismatch".into());
+    match expected_weight_digest {
+        Some(exp) if !exp.is_empty() => {
+            if digest_hex != exp {
+                return Err("expected_weight_digest_mismatch".into());
+            }
+        }
+        _ => {
+            if !allow_unpinned {
+                return Err("expected_weight_digest_required".into());
+            }
         }
     }
 
@@ -912,9 +992,21 @@ fn verify_ts03_bundle_inner(
     let claimed_max = r.i32_vec()?;
     let s = seq_tokens.len();
     let sg = gen_tokens.len();
-    let end_pos = prompt_len.checked_sub(1).and_then(|g| g.checked_add(sg));
-    if s < 2 || s > rmp || sg == 0 || prompt_len == 0 || claimed_max.len() != sg || end_pos.map_or(true, |ep| ep > s) {
+    let expected_s = prompt_len
+        .checked_add(sg)
+        .and_then(|x| x.checked_sub(1));
+    if s < 2 || s > rmp || sg == 0 || prompt_len == 0 || claimed_max.len() != sg || expected_s != Some(s) {
         return Err("invalid token lengths".into());
+    }
+    for i in 0..(sg - 1) {
+        if seq_tokens[prompt_len + i] != gen_tokens[i] {
+            return Err("autoregressive_seq_gen_mismatch".into());
+        }
+    }
+    if let Some(exp_p) = expected_prompt_tokens {
+        if prompt_len != exp_p.len() || &seq_tokens[..prompt_len] != exp_p {
+            return Err("expected_prompt_tokens_mismatch".into());
+        }
     }
     let g0 = prompt_len - 1;
     for &t in &seq_tokens {
@@ -930,17 +1022,17 @@ fn verify_ts03_bundle_inner(
 
     let root_main = r.bytes32()?;
 
-    let wgt_layout = build_weight_layout(n_layers, d, d_ffn, h, h_kv, vocab, rmp, bias_mask);
-    let (main_layout, u16_inner, u16_bounds) = build_main_layout(n_layers, d, d_ffn, h, h_kv, vocab, s, sg);
+    let wgt_layout = build_weight_layout(n_layers, d, d_ffn, h, h_kv, vocab, rmp, bias_mask)?;
+    let (main_layout, u16_inner, u16_bounds) = build_main_layout(n_layers, d, d_ffn, h, h_kv, vocab, s, sg)?;
 
-    let s_p = next_pow2(s);
-    let sg_p = next_pow2(sg);
-    let d_p = next_pow2(d);
-    let dffn_p = next_pow2(d_ffn);
-    let v_p = next_pow2(vocab);
-    let h_p = next_pow2(h);
-    let hkv_p = next_pow2(h_kv);
-    let hd_p = next_pow2(hd);
+    let s_p = checked_next_pow2(s)?;
+    let sg_p = checked_next_pow2(sg)?;
+    let d_p = checked_next_pow2(d)?;
+    let dffn_p = checked_next_pow2(d_ffn)?;
+    let v_p = checked_next_pow2(vocab)?;
+    let h_p = checked_next_pow2(h)?;
+    let hkv_p = checked_next_pow2(h_kv)?;
+    let hd_p = checked_next_pow2(hd)?;
     let s_bits = s_p.trailing_zeros() as usize;
     let sg_bits = sg_p.trailing_zeros() as usize;
     let rmp_bits = rmp.trailing_zeros() as usize;
@@ -951,8 +1043,8 @@ fn verify_ts03_bundle_inner(
     let hkv_bits = hkv_p.trailing_zeros() as usize;
     let hd_bits = hd_p.trailing_zeros() as usize;
 
-    let silu_q_len = next_pow2(n_layers * s_p * dffn_p);
-    let exp_q_len = next_pow2(n_layers * h_p * s_p * s_p);
+    let silu_q_len = checked_next_pow2(cmul(cmul(n_layers, s_p)?, dffn_p)?)?;
+    let exp_q_len = checked_next_pow2(cmul(cmul(cmul(n_layers, h_p)?, s_p)?, s_p)?)?;
 
     let mut tr = Ts02Transcript::new(b"TOKENSCOPE-TS03-M2-BASEFOLD");
     tr.absorb_bytes(b"weight_digest", &computed_digest);
@@ -1038,10 +1130,10 @@ fn verify_ts03_bundle_inner(
                      r_inner: usize,
                      cols: usize|
      -> Result<(), String> {
-        let r_op = next_pow2(r_outer);
-        let r_ip = next_pow2(r_inner);
-        let rp_a = r_op * r_ip;
-        let cp_a = next_pow2(cols);
+        let r_op = checked_next_pow2(r_outer)?;
+        let r_ip = checked_next_pow2(r_inner)?;
+        let rp_a = cmul(r_op, r_ip)?;
+        let cp_a = checked_next_pow2(cols)?;
         let r_b = rp_a.trailing_zeros() as usize;
         let c_b = cp_a.trailing_zeros() as usize;
         let tag = pfx.as_bytes();
@@ -1183,8 +1275,8 @@ fn verify_ts03_bundle_inner(
                       inp_name: &str,
                       share_from: Option<&str>|
      -> Result<(), String> {
-        let np = next_pow2(n_out);
-        let kp = next_pow2(k_in);
+        let np = checked_next_pow2(n_out)?;
+        let kp = checked_next_pow2(k_in)?;
         let n_b = np.trailing_zeros() as usize;
         let k_b = kp.trailing_zeros() as usize;
         let in_pfx = share_from.unwrap_or(pfx);
@@ -1404,7 +1496,7 @@ fn verify_ts03_bundle_inner(
                        src_name: &str,
                        n_heads: usize|
      -> Result<(), String> {
-        let nh_p = next_pow2(n_heads);
+        let nh_p = checked_next_pow2(n_heads)?;
         let nh_b = nh_p.trailing_zeros() as usize;
         let tot_b = hd_bits + nh_b + s_bits;
         let tag = pfx.as_bytes();
@@ -1892,7 +1984,7 @@ fn verify_ts03_bundle_inner(
     tr.absorb_fp2s(b"am:vals", &am_abs);
 
     // 6. Link LUT pools
-    let l_bits = if n_layers > 1 { next_pow2(n_layers).trailing_zeros() as usize } else { 0 };
+    let l_bits = if n_layers > 1 { checked_next_pow2(n_layers)?.trailing_zeros() as usize } else { 0 };
 
     let n_sil = r.u32()? as usize;
     if n_sil != n_layers {
@@ -1978,6 +2070,20 @@ fn verify_ts03_bundle_inner(
         add_main!(target, &pt, v);
     }
 
+    // 7b. Bind commit-and-prove receipt fingerprint eval_fp = MLE(lm_head:y_q14)(r_fp)
+    let eval_fp = r.fp2()?;
+    let r_fp = derive_receipt_fp_point(
+        &computed_digest,
+        &seq_tokens[..prompt_len],
+        &gen_tokens,
+        s,
+        vocab,
+        s_bits,
+        v_bits,
+    );
+    tr.absorb_fp2s(b"receipt:eval_fp", &[eval_fp]);
+    add_main!("lm_head:y_q14", &r_fp, eval_fp);
+
     // 8. Parse and Verify BOTH BaseFold Polylog PCS Openings (witness + pre-committed weights)!
     let op_main = r.basefold_opening()?;
     let op_wgt = r.basefold_opening()?;
@@ -2002,6 +2108,7 @@ fn verify_ts03_bundle_inner(
         prompt_len,
         seq_tokens,
         gen_tokens,
+        eval_fp: [eval_fp.0, eval_fp.1],
     })
 }
 
@@ -2017,30 +2124,57 @@ mod tests {
         let bytes = std::fs::read(&p).expect("missing vectors/honest_2layer_ts03.ts03b");
         let expected_digest = "52c9c140c8b322141a3bf701b3c2f9601e1fd85bc51c6115dc81d17a5f3e6750";
 
-        let r = verify_ts03_bundle_with_digest(&bytes, Some(expected_digest));
+        let r = verify_ts03_bundle(&bytes, expected_digest);
         assert!(r.accepted, "Honest TS03B failed: {:?}", r.failed_check);
         assert_eq!(r.bundled_weight_bytes, 0);
-        assert_eq!(r.main_claims_verified, 939);
+        assert_eq!(r.main_claims_verified, 940);
         assert_eq!(r.inv_claims_verified, 0);
         assert_eq!(r.weight_claims_verified, 53);
 
+        // Unpinned call via verify_ts03_bundle_with_digest(None) must reject
+        let unpinned = verify_ts03_bundle_with_digest(&bytes, None);
+        assert!(!unpinned.accepted);
+        assert_eq!(unpinned.failed_check.as_deref(), Some("expected_weight_digest_required"));
+
         // Wrong pinned digest must reject
-        let bad_d = verify_ts03_bundle_with_digest(&bytes, Some(&"0".repeat(64)));
+        let bad_d = verify_ts03_bundle(&bytes, &"0".repeat(64));
         assert!(!bad_d.accepted);
 
         // Bit flips across header, body, and BaseFold openings must reject
         for &off in &[8usize, 40, 72, 120, 500, 4000, bytes.len() / 2, bytes.len() - 64, bytes.len() - 1] {
             let mut tam = bytes.clone();
             tam[off] ^= 1;
-            let tr = verify_ts03_bundle_with_digest(&tam, Some(expected_digest));
+            let tr = verify_ts03_bundle(&tam, expected_digest);
             assert!(!tr.accepted, "Tamper at offset {} was unexpectedly accepted", off);
         }
 
         // Trailing byte and truncation must reject
         let mut with_extra = bytes.clone();
         with_extra.push(0);
-        assert!(!verify_ts03_bundle_with_digest(&with_extra, Some(expected_digest)).accepted);
-        assert!(!verify_ts03_bundle_with_digest(&bytes[..bytes.len() - 1], Some(expected_digest)).accepted);
+        assert!(!verify_ts03_bundle(&with_extra, expected_digest).accepted);
+        assert!(!verify_ts03_bundle(&bytes[..bytes.len() - 1], expected_digest).accepted);
+    }
+
+    #[test]
+    fn test_ts03_full_30layer_smollm2_bundle() {
+        let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../vectors/honest_smollm2_30l.ts03b");
+        let bytes = std::fs::read(&p).expect("missing vectors/honest_smollm2_30l.ts03b");
+        let expected_digest = "8729e7b6316047e91a1610132a56962c935dfc785e6deb47dc115de4182ec926";
+        let expected_prompt = [504, 3575, 282, 4649, 314];
+
+        let r = verify_ts03_bundle_pinned(&bytes, Some(expected_digest), Some(&expected_prompt), false);
+        assert!(r.accepted, "Full 30L SmolLM2 TS03B failed: {:?}", r.failed_check);
+        assert_eq!(r.bundled_weight_bytes, 0);
+        assert_eq!(r.main_claims_verified, 36724);
+        assert_eq!(r.inv_claims_verified, 0);
+        assert_eq!(r.weight_claims_verified, 619);
+        assert_eq!(r.eval_fp, [1349969623341550670, 640191421970985365]);
+
+        // Wrong prompt must reject
+        let bad_prompt = verify_ts03_bundle_pinned(&bytes, Some(expected_digest), Some(&[504, 3575, 282, 4649, 315]), false);
+        assert!(!bad_prompt.accepted);
+        assert_eq!(bad_prompt.failed_check.as_deref(), Some("expected_prompt_tokens_mismatch"));
     }
 
     #[test]
@@ -2054,7 +2188,7 @@ mod tests {
                 seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
                 buf.push((seed >> 33) as u8);
             }
-            let r = verify_ts03_bundle(&buf);
+            let r = verify_ts03_bundle_unpinned_insecure(&buf);
             assert!(!r.accepted);
         }
     }
