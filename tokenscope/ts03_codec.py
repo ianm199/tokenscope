@@ -1,21 +1,12 @@
 """
 Canonical little-endian binary codec for TokenScope TS03 zero-weight proof bundles (`TS03B`).
-
-Unlike `TS02B`, a `TS03B` bundle contains ZERO bytes of model parameters:
-  - Compact 32-byte architecture header (`n_layers, D, D_ffn, H, H_kv, vocab_size, rope_max_pos, bias_mask`)
-  - 32-byte offline pre-committed BaseFold weight root (`weight_root`) + 32-byte `model_weight_digest`
-  - Public prompt/output tokens, claimed argmax logits, witness roots (`root_main`, `root_inv`)
-  - All layer Sumcheck / LogUp transcripts
-  - Three BaseFold polylog PCS openings (`op_main`, `op_inv`, `op_wgt`) with deduplicated Merkle multi-proofs
+Supports GKR-LogUp (zero W_inv), virtual _c complements, general GQA, clamping gadgets, and arbitrary S.
 """
-import struct
 from tokenscope.ts02_codec import (
     _Writer,
     _write_aq,
     _write_lin,
     _write_rmsnorm,
-    _write_attn,
-    _write_logup,
 )
 
 MAGIC_TS03B = b"TS03B\x00\x00\x01"
@@ -27,7 +18,50 @@ def _write_rope_ts03(w: _Writer, rp: dict):
     w.fp2_list(rp["zc_fins"])
     w.fp2(rp["cos_eval"])
     w.fp2(rp["sin_eval"])
-    w.fp2_list(rp["rc_v"])
+
+
+def _write_attn_ts03(w: _Writer, at: dict):
+    _write_aq(w, at["qaq"])
+    _write_aq(w, at["kaq"])
+    w.fp2(at["qk_sum"])
+    w.polys(at["qk_polys"])
+    w.fp2_list(at["qk_fins"])
+    w.fp2_list(at["qk_q_heads"])
+    w.polys(at["sc1_polys"])
+    w.fp2_list(at["sc1_fins"])
+    w.fp2_list(at["sc1_kst_kv"])
+    w.fp2_list(at["sc2_v"])
+    w.polys(at["cm_polys"])
+    w.fp2_list(at["cm_fins"])
+    w.i32_list(at["k_am"])
+    w.i32_list(at["ms_l"])
+    w.fp2(at["den_sum"])
+    w.polys(at["den_polys"])
+    w.fp2(at["v_ew_den"])
+    w.fp2(at["pv_sum"])
+    w.polys(at["pv_polys"])
+    w.fp2_list(at["pv_fins"])
+    w.fp2_list(at["pv_p_heads"])
+    w.polys(at["div_zc"]["polys"])
+    w.fp2_list(at["div_zc"]["fins"])
+    w.polys(at["sgn_a_zc"]["polys"])
+    w.fp2_list(at["sgn_a_zc"]["fins"])
+    w.fp2_list(at["rb_vals"])
+
+
+def _write_gkr_tree(w: _Writer, tree: dict):
+    w.fp2(tree["p_root"])
+    w.fp2(tree["q_root"])
+    w.u32(len(tree["layers"]))
+    for lp in tree["layers"]:
+        w.polys(lp["polys"])
+        w.fp2_list(lp["fins"])
+
+
+def _write_gkr_logup(w: _Writer, lu: dict):
+    _write_gkr_tree(w, lu["tree_w"])
+    _write_gkr_tree(w, lu["tree_t"])
+    w.fp2_list(lu["leaf_q_evals"])
 
 
 def _write_basefold(w: _Writer, op: dict):
@@ -50,7 +84,6 @@ def _write_basefold(w: _Writer, op: dict):
     for lo in op["layer_openings"]:
         w.u32(len(lo["cosets"]))
         for coset in lo["cosets"]:
-            # Fixed coset width k = 1 << fold_log; encode directly without per-coset len prefix
             for pair in coset:
                 w.fp2(pair)
         w.u32(len(lo["aux_hashes"]))
@@ -65,7 +98,6 @@ def serialize_ts03_bundle(proof: dict) -> bytes:
     w = _Writer()
     w.raw(MAGIC_TS03B)
 
-    # Compact 32-byte architecture header (0 bytes of model weights!)
     arch = proof["arch"]
     w.u32(arch["n_layers"])
     w.u32(arch["D"])
@@ -88,10 +120,8 @@ def serialize_ts03_bundle(proof: dict) -> bytes:
     w.i32_list(proof["claimed_max"])
 
     root_main = bytes.fromhex(proof["root_main"])
-    root_inv = bytes.fromhex(proof["root_inv"])
-    assert len(root_main) == 32 and len(root_inv) == 32
+    assert len(root_main) == 32
     w.raw(root_main)
-    w.raw(root_inv)
 
     w.fp2_list(proof["emb_row_evals"])
 
@@ -103,7 +133,7 @@ def serialize_ts03_bundle(proof: dict) -> bytes:
         _write_lin(w, lp["v_proj"])
         _write_rope_ts03(w, lp["q_rope"])
         _write_rope_ts03(w, lp["k_rope"])
-        _write_attn(w, lp["attn"])
+        _write_attn_ts03(w, lp["attn"])
         _write_lin(w, lp["o_proj"])
         w.fp2_list(lp["res1_vals"])
         _write_rmsnorm(w, lp["post_norm"])
@@ -112,7 +142,6 @@ def serialize_ts03_bundle(proof: dict) -> bytes:
         w.fp2_list(lp["gl_vals"])
         w.polys(lp["swiglu_zc"]["polys"])
         w.fp2_list(lp["swiglu_zc"]["fins"])
-        w.fp2_list(lp["swc_vals"])
         _write_lin(w, lp["down_proj"])
         w.fp2_list(lp["res2_vals"])
 
@@ -121,7 +150,6 @@ def serialize_ts03_bundle(proof: dict) -> bytes:
 
     am = proof["argmax"]
     w.fp2(am["v_am_hi"])
-    w.fp2(am["v_am_hic"])
     w.fp2(am["v_am_lo"])
     w.fp2_list(am["am_logit_rows"])
 
@@ -134,11 +162,11 @@ def serialize_ts03_bundle(proof: dict) -> bytes:
         w.fp2(vi)
         w.fp2(vv)
 
-    _write_logup(w, proof["lu_u16"])
-    _write_logup(w, proof["lu_silu"])
-    _write_logup(w, proof["lu_exp"])
+    _write_gkr_logup(w, proof["lu_u16"])
+    _write_gkr_logup(w, proof["lu_u16_c"])
+    _write_gkr_logup(w, proof["lu_silu"])
+    _write_gkr_logup(w, proof["lu_exp"])
 
     _write_basefold(w, proof["op_main"])
-    _write_basefold(w, proof["op_inv"])
     _write_basefold(w, proof["op_wgt"])
     return w.to_bytes()

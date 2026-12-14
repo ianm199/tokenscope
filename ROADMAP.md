@@ -23,11 +23,11 @@
 ---
 
 ### Milestone 2 (`TS03-M2`) — Witness Compression & Real-Model Completeness
-*Cuts `SmolLM2-135M` (`S=32`) witness footprint from `16 GB` to `~1.5 GB` and achieves 100% completeness on real trained activations.*
-- [ ] **GKR-LogUp (eliminate `W_inv` PCS commitment):** Replace the committed `W_inv` inverse witness arena with a depth-$\log N$ binary-tree GKR rational-sum layer (Papini & Haböck 2023), cutting witness RAM and commitment work in half.
-- [ ] **Virtual range-check complements & tight packing:** Evaluate complement bounds (`C - x`) virtually inside LogUp leaves without committing duplicate columns, and remove per-slice power-of-two padding waste (`36%` savings).
-- [ ] **Runtime-exact clamping gadgets & arbitrary `S`:** Add boolean clamp indicator gadgets for `exp_diff` (`[0, 65535]`), `silu_idx`, and positive `denom`, plus clean sequence-padding masks for arbitrary non-power-of-two `S`.
-- **Exit Gate:** Prove a real **4-layer truncated `SmolLM2-135M-Instruct`** (`D=576, D_ffn=1536, V=49,152, S=16`) on real trained weights and real English tokens with zero clamping assertion failures and `0` bytes of bundled weights, verified in Rust/WASM.
+*Cuts `SmolLM2-135M` witness footprint to `1.00 GiB` (`30L S=16`, `0.25 GiB` `4L S=16`) and achieves 100% completeness on real trained activations.*
+- [x] **GKR-LogUp (eliminate `W_inv` PCS commitment):** Implemented depth-$\log N$ projective rational-sum binary tree (`tokenscope/ts03_gkr_logup.py`, `crates/tokenscope-core/src/ts03.rs`, GPU kernel in `tokenscope/ts03_cuda_pcs.py`: `0.33 s` for `2^24`, `0.92 s` for `2^26` on L4), completely deleting `W_inv` and `op_inv`.
+- [x] **Virtual range-check complements & general GQA:** Deleted all `_c` slices via virtual 4th GKR-LogUp tree `gkr:u16c` over `B[i] - U16_POOL[i]` (`tokenscope/ts03_layout.py`, `eval_u16_bounds_mle`), and generalized attention QK/PV/scale-bind Sumchecks to arbitrary non-power-of-two GQA ratios (`gqa = 3, 6, 7`, including `SmolLM2-135M` `H=9, H_kv=3`).
+- [x] **Runtime-exact clamping gadgets, real-model bounds & arbitrary `S`:** Added boolean `exp_diff = min(mask*(max_s - score), 65535)` clamping gadget (`ed_clamped`, `ed_ov_lo/hi`), widened real-model bounds (`|h_q12| < 2^30`, `|H| < 2^30`, 2-limb `step_m1`/`qrem_p`/`qrem_m`), and supported arbitrary non-power-of-two `2 <= S <= rope_max_pos`.
+- **Exit Gate (Verified):** Proved real **4-layer truncated `SmolLM2-135M-Instruct`** (`D=576, D_ffn=1536, H=9, H_kv=3, V=49,152, S=16`) on real trained weights and real English tokens (`vectors/honest_smollm2_4l.ts03b`, `1,069.9 KB`, **0 bytes of bundled weights**, `5,009` witness + `99` weight claims) on 1× L4 GPU (`1.76 s` commit, `0.96 s` 4× GKR-LogUp, `1.25 s` witness open), verified in **`44.64 ms`** native Rust and **`79.32 ms`** in `457 KB` WebAssembly against the pinned 32-byte weight digest (`25/25` dual Python+Rust attacks + `3/3` binary attacks + `3/3` honest regimes + `9/9` Cargo tests pass).
 
 ---
 

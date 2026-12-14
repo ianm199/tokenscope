@@ -1,0 +1,50 @@
+{
+  "model": "HuggingFaceTB/SmolLM2-135M-Instruct (4-layer real-weight truncation)",
+  "arch": {
+    "n_layers": 4,
+    "D": 576,
+    "D_ffn": 1536,
+    "H": 9,
+    "H_kv": 3,
+    "vocab_size": 49152,
+    "rope_max_pos": 64,
+    "bias_mask": 0
+  },
+  "model_weight_digest": "e335709c48f64799257f5401747e9bb7674024d61180c6ed7782bb070edb09af",
+  "weight_root": "5fd824f6d1b7ccdd8bff5731fa61690db9f15cee74d62c387d1b041640fff79a",
+  "prompt_text": "In European geography, the capital of France is Paris and the capital of Japan",
+  "prompt_tokens": [
+    788,
+    3284,
+    12973,
+    28,
+    260,
+    3575,
+    282,
+    4649,
+    314,
+    7042,
+    284,
+    260,
+    3575,
+    282,
+    3085
+  ],
+  "gen_tokens": [
+    284,
+    365
+  ],
+  "gen_text": " and (",
+  "bundle_bytes": 1095609,
+  "bundled_weight_bytes": 0,
+  "weight_commit_s": 17.99,
+  "prove_s": 87.12,
+  "stats": {
+    "prove_ms": 87109.52,
+    "main_claims_n": 5009,
+    "inv_claims_n": 0,
+    "weight_claims_n": 99,
+    "w_main_elems": 33554432,
+    "w_wgt_elems": 268435456
+  }
+}

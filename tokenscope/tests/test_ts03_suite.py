@@ -21,10 +21,10 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
 
-from tokenscope.ts02_field import P, FP2_ONE, fp2_add
+from tokenscope.ts02_field import P, FP2_ZERO, FP2_ONE, fp2_add
 from tokenscope.ts02_protocol import ExactInt8CpuModel
 from tokenscope.ts03_weights import PublicWeightCommitment
-from tokenscope.ts03_protocol import prove_ts03_inference, verify_ts03_inference
+from tokenscope.ts03_protocol import prove_ts03_inference, verify_ts03_inference, forward_with_witness_ts03
 from tokenscope.ts03_codec import serialize_ts03_bundle
 
 RUST_BIN = os.path.join(ROOT, "crates", "tokenscope-core", "target", "release", "tokenscope-verify")
@@ -125,8 +125,8 @@ def main():
     # A14: Tampered L1 residual add res2_vals
     add_proof_attack("A14_tampered_res2_add", lambda p: p["layers"][1].__setitem__("res2_vals", (p["layers"][1]["res2_vals"][0], p["layers"][1]["res2_vals"][1], fp2_add(p["layers"][1]["res2_vals"][2], FP2_ONE))))
 
-    # A15: Tampered LogUp u16 sum
-    add_proof_attack("A15_tampered_logup_u16_sum", lambda p: p["lu_u16"].__setitem__("sum", fp2_add(p["lu_u16"]["sum"], FP2_ONE)))
+    # A15: Tampered GKR-LogUp u16 tree root p_root
+    add_proof_attack("A15_tampered_gkr_logup_u16_root", lambda p: p["lu_u16"]["tree_w"].__setitem__("p_root", fp2_add(p["lu_u16"]["tree_w"]["p_root"], FP2_ONE)))
 
     # A16: Tampered op_main BaseFold sumcheck poly
     def _mut_bf_sc(p):
@@ -140,11 +140,8 @@ def main():
     # A18: Tampered op_wgt BaseFold opened coset leaf
     add_proof_attack("A18_tampered_bf_wgt_coset_leaf", lambda p: p["op_wgt"]["layer_openings"][0]["cosets"][0][0].__setitem__(0, (p["op_wgt"]["layer_openings"][0]["cosets"][0][0][0] + 1) % P))
 
-    # A19: Tampered op_inv BaseFold Merkle aux hash
-    def _mut_aux(p):
-        h = bytes.fromhex(p["op_inv"]["layer_openings"][0]["aux_hashes"][0])
-        p["op_inv"]["layer_openings"][0]["aux_hashes"][0] = (bytes([h[0] ^ 1]) + h[1:]).hex()
-    add_proof_attack("A19_tampered_bf_inv_merkle_aux", _mut_aux)
+    # A19: Zero-denominator attack on GKR-LogUp silu tree q_root
+    add_proof_attack("A19_zero_denom_gkr_logup_silu", lambda p: p["lu_silu"]["tree_w"].__setitem__("q_root", FP2_ZERO))
 
     # A20: Trailing unused aux hash in BaseFold multi-proof
     add_proof_attack("A20_trailing_bf_aux_hash", lambda p: p["op_wgt"]["layer_openings"][0]["aux_hashes"].append("00" * 32))
@@ -158,6 +155,15 @@ def main():
         p["weight_root"] = (bytes([wr[0] ^ 1]) + wr[1:]).hex()
     add_proof_attack("A22_tampered_weight_root", _mut_wroot)
 
+    # A23: Tampered virtual _c complement GKR-LogUp tree root (upper-bound check bypass attempt)
+    add_proof_attack("A23_tampered_gkr_u16c_root", lambda p: p["lu_u16_c"]["tree_w"].__setitem__("p_root", fp2_add(p["lu_u16_c"]["tree_w"]["p_root"], FP2_ONE)))
+
+    # A24: Tampered general-GQA qk_q_heads binding
+    add_proof_attack("A24_tampered_gqa_qk_q_heads", lambda p: p["layers"][0]["attn"]["qk_q_heads"].__setitem__(0, fp2_add(p["layers"][0]["attn"]["qk_q_heads"][0], FP2_ONE)))
+
+    # A25: Tampered exp_diff clamping indicator ed_clamped in cm_fins[5]
+    add_proof_attack("A25_tampered_exp_diff_clamp_bit", lambda p: p["layers"][0]["attn"]["cm_fins"].__setitem__(5, fp2_add(p["layers"][0]["attn"]["cm_fins"][5], FP2_ONE)))
+
     passed_rejects = 0
     for name, p_atk, raw_override, exp_dig, exp_p, exp_g in attacks:
         r_py = verify_ts03_inference(p_atk, expected_weight_digest=exp_dig, expected_prompt_tokens=exp_p, expected_gen_tokens=exp_g)
@@ -167,6 +173,43 @@ def main():
         assert not r_rs["accepted"], f"RUST ACCEPTED ATTACK {name}!"
         passed_rejects += 1
         print(f"  [OK] {name:38s} | py={r_py['failed_check']} | rs={r_rs['failed_check']}")
+
+    # Extra M2 real-model regime tests (Python + Rust): non-pow2 GQA=3 + S=5, and forced exp_diff > 65535 clamping!
+    m_gqa = ExactInt8CpuModel(n_layers=2, D=48, D_ffn=64, H=6, H_kv=2, vocab_size=32, seed=11)
+    pr_g = [1, 4, 9, 2]
+    g_g = []
+    cur = list(pr_g)
+    for _ in range(2):
+        w = forward_with_witness_ts03(m_gqa, cur)
+        nxt = int(np.argmax(w["logits_q14"][-1]))
+        g_g.append(nxt)
+        cur.append(nxt)
+    wc_g = PublicWeightCommitment(m_gqa)
+    p_g = prove_ts03_inference(m_gqa, wc_g, pr_g, g_g)
+    b_g = serialize_ts03_bundle(p_g)
+    r_g_py = verify_ts03_inference(p_g, expected_weight_digest=wc_g.model_weight_digest, expected_prompt_tokens=pr_g, expected_gen_tokens=g_g)
+    r_g_rs = run_rust_verify(b_g, expected_digest=wc_g.model_weight_digest)
+    assert r_g_py["accepted"] and r_g_rs["accepted"], f"GQA=3 S=5 failed: py={r_g_py} rs={r_g_rs}"
+    print(f"PASS GQA=3 H=6 H_kv=2 S=5: Python={r_g_py['verify_ms']}ms | Rust={r_g_rs['rust_verify_ms']}ms | bundle={len(b_g)/1024:.1f}KB")
+
+    m_cl = ExactInt8CpuModel(n_layers=2, D=16, D_ffn=32, H=2, H_kv=1, vocab_size=32, seed=7)
+    m_cl.layers[0]["q_proj_mw"] = m_cl.layers[0]["q_proj_mw"] * 80
+    m_cl.layers[0]["k_proj_mw"] = m_cl.layers[0]["k_proj_mw"] * 80
+    pr_c = [3, 11, 5, 2]
+    g_c = []
+    cur = list(pr_c)
+    for _ in range(2):
+        w = forward_with_witness_ts03(m_cl, cur)
+        nxt = int(np.argmax(w["logits_q14"][-1]))
+        g_c.append(nxt)
+        cur.append(nxt)
+    wc_c = PublicWeightCommitment(m_cl)
+    p_c = prove_ts03_inference(m_cl, wc_c, pr_c, g_c)
+    b_c = serialize_ts03_bundle(p_c)
+    r_c_py = verify_ts03_inference(p_c, expected_weight_digest=wc_c.model_weight_digest, expected_prompt_tokens=pr_c, expected_gen_tokens=g_c)
+    r_c_rs = run_rust_verify(b_c, expected_digest=wc_c.model_weight_digest)
+    assert r_c_py["accepted"] and r_c_rs["accepted"], f"Forced clamp S=5 failed: py={r_c_py} rs={r_c_rs}"
+    print(f"PASS Forced exp_diff>65535 Clamp S=5: Python={r_c_py['verify_ms']}ms | Rust={r_c_rs['rust_verify_ms']}ms | bundle={len(b_c)/1024:.1f}KB")
 
     # Extra binary-only attacks on Rust parser (trailing byte, truncated bundle, flipped magic)
     for bname, bmod in [
@@ -178,7 +221,7 @@ def main():
         assert not r_rs["accepted"], f"RUST ACCEPTED BINARY ATTACK {bname}!"
         print(f"  [OK] {bname:38s} | rs={r_rs['failed_check']}")
 
-    print(f"\nALL TS03 TESTS PASSED: 1/1 honest + {passed_rejects}/{len(attacks)} dual (Python+Rust) attacks + 3/3 binary attacks rejected!")
+    print(f"\nALL TS03 TESTS PASSED: 3/3 honest regimes + {passed_rejects}/{len(attacks)} dual (Python+Rust) attacks + 3/3 binary attacks rejected!")
 
 
 if __name__ == "__main__":

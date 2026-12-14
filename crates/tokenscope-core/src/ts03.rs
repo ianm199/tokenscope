@@ -204,6 +204,23 @@ impl ArenaLayout {
         }
         Ok((pt, val))
     }
+
+    fn eval_bounds_mle(&self, bounds: &HashMap<String, u64>, r_vec: &[Fp2]) -> Fp2 {
+        let mut acc = Fp2::ZERO;
+        for (name, info) in &self.slices {
+            let c = *bounds.get(name).unwrap_or(&0);
+            if c == 0 {
+                continue;
+            }
+            let k = info.log_len;
+            let hi_idx = info.offset >> k;
+            let n_hi = self.log_total - k;
+            let hi_bits = bool_pt(hi_idx, n_hi);
+            let w_hi = eval_eq_point(&hi_bits, &r_vec[k..]);
+            acc = acc.add(Fp2(c, 0).mul(w_hi));
+        }
+        acc
+    }
 }
 
 fn build_weight_layout(
@@ -264,7 +281,7 @@ fn build_main_layout(
     vocab: usize,
     s: usize,
     sg: usize,
-) -> (ArenaLayout, ArenaLayout) {
+) -> (ArenaLayout, ArenaLayout, HashMap<String, u64>) {
     let hd = d / h;
     let d_kv = h_kv * hd;
     let s_p = next_pow2(s);
@@ -278,90 +295,87 @@ fn build_main_layout(
     let hd_p = next_pow2(hd);
 
     let mut u16_s: Vec<(String, usize)> = Vec::new();
+    let mut u16_b: HashMap<String, u64> = HashMap::new();
     let mut oth: Vec<(String, usize)> = vec![("res_0".into(), s_p * d_p)];
 
-    let add_aq = |u16_s: &mut Vec<(String, usize)>, oth: &mut Vec<(String, usize)>, pfx: &str, rp: usize, cp: usize| {
+    let add_u = |u16_s: &mut Vec<(String, usize)>, u16_b: &mut HashMap<String, u64>, name: String, len: usize, upper: u64| {
+        u16_b.insert(name.clone(), upper);
+        u16_s.push((name, len));
+    };
+
+    let add_aq = |u16_s: &mut Vec<(String, usize)>, u16_b: &mut HashMap<String, u64>, oth: &mut Vec<(String, usize)>, pfx: &str, rp: usize, cp: usize| {
         oth.push((format!("{}:x_i8", pfx), rp * cp));
         oth.push((format!("{}:step", pfx), rp));
         oth.push((format!("{}:qrem", pfx), rp * cp));
         oth.push((format!("{}:sgn", pfx), rp * cp));
         oth.push((format!("{}:abs_h", pfx), rp * cp));
-        u16_s.push((format!("{}:x_off", pfx), rp * cp));
-        u16_s.push((format!("{}:x_off_c", pfx), rp * cp));
-        u16_s.push((format!("{}:step_m1", pfx), rp));
-        u16_s.push((format!("{}:step_m1_c", pfx), rp));
-        u16_s.push((format!("{}:s_neg", pfx), rp * cp));
-        u16_s.push((format!("{}:s_neg_c", pfx), rp * cp));
-        u16_s.push((format!("{}:qrem_p", pfx), rp * cp));
-        u16_s.push((format!("{}:qrem_m", pfx), rp * cp));
-        u16_s.push((format!("{}:ab_p_lo", pfx), rp * cp));
-        u16_s.push((format!("{}:ab_p_hi", pfx), rp * cp));
-        u16_s.push((format!("{}:ab_p_hi_c", pfx), rp * cp));
-        u16_s.push((format!("{}:ab_m_lo", pfx), rp * cp));
-        u16_s.push((format!("{}:ab_m_hi", pfx), rp * cp));
+        add_u(u16_s, u16_b, format!("{}:x_off", pfx), rp * cp, 254);
+        add_u(u16_s, u16_b, format!("{}:step_m1_lo", pfx), rp, 65535);
+        add_u(u16_s, u16_b, format!("{}:step_m1_hi", pfx), rp, 255);
+        add_u(u16_s, u16_b, format!("{}:s_neg", pfx), rp * cp, 1);
+        add_u(u16_s, u16_b, format!("{}:qrem_p_lo", pfx), rp * cp, 65535);
+        add_u(u16_s, u16_b, format!("{}:qrem_p_hi", pfx), rp * cp, 511);
+        add_u(u16_s, u16_b, format!("{}:qrem_m_lo", pfx), rp * cp, 65535);
+        add_u(u16_s, u16_b, format!("{}:qrem_m_hi", pfx), rp * cp, 511);
+        add_u(u16_s, u16_b, format!("{}:ab_p_lo", pfx), rp * cp, 65535);
+        add_u(u16_s, u16_b, format!("{}:ab_p_hi", pfx), rp * cp, 16383);
+        add_u(u16_s, u16_b, format!("{}:ab_m_lo", pfx), rp * cp, 65535);
+        add_u(u16_s, u16_b, format!("{}:ab_m_hi", pfx), rp * cp, 32767);
     };
 
-    let add_lin = |u16_s: &mut Vec<(String, usize)>, oth: &mut Vec<(String, usize)>, pfx: &str, np: usize, kp: usize, own_in: bool| {
+    let add_lin = |u16_s: &mut Vec<(String, usize)>, u16_b: &mut HashMap<String, u64>, oth: &mut Vec<(String, usize)>, pfx: &str, np: usize, kp: usize, own_in: bool| {
         if own_in {
-            add_aq(u16_s, oth, pfx, s_p, kp);
+            add_aq(u16_s, u16_b, oth, pfx, s_p, kp);
         }
         oth.push((format!("{}:y_i32", pfx), s_p * np));
         oth.push((format!("{}:y_q14", pfx), s_p * np));
-        u16_s.push((format!("{}:r_hi", pfx), s_p * np));
-        u16_s.push((format!("{}:r_hi_c", pfx), s_p * np));
-        u16_s.push((format!("{}:r_lo", pfx), s_p * np));
-        u16_s.push((format!("{}:y_hi", pfx), s_p * np));
-        u16_s.push((format!("{}:y_hi_c", pfx), s_p * np));
-        u16_s.push((format!("{}:y_lo", pfx), s_p * np));
+        add_u(u16_s, u16_b, format!("{}:r_hi", pfx), s_p * np, 63);
+        add_u(u16_s, u16_b, format!("{}:r_lo", pfx), s_p * np, 65535);
+        add_u(u16_s, u16_b, format!("{}:y_hi", pfx), s_p * np, 32767);
+        add_u(u16_s, u16_b, format!("{}:y_lo", pfx), s_p * np, 65535);
     };
 
-    let add_rms = |u16_s: &mut Vec<(String, usize)>, oth: &mut Vec<(String, usize)>, pfx: &str| {
+    let add_rms = |u16_s: &mut Vec<(String, usize)>, u16_b: &mut HashMap<String, u64>, oth: &mut Vec<(String, usize)>, pfx: &str| {
         oth.push((format!("{}:h_q12", pfx), s_p * d_p));
-        u16_s.push((format!("{}:r_q12", pfx), s_p * d_p));
-        u16_s.push((format!("{}:r_q12_c", pfx), s_p * d_p));
-        u16_s.push((format!("{}:h_q12_lo", pfx), s_p * d_p));
-        u16_s.push((format!("{}:h_q12_hi", pfx), s_p * d_p));
-        u16_s.push((format!("{}:h_q12_hi_c", pfx), s_p * d_p));
+        add_u(u16_s, u16_b, format!("{}:r_q12", pfx), s_p * d_p, 3);
+        add_u(u16_s, u16_b, format!("{}:h_q12_lo", pfx), s_p * d_p, 65535);
+        add_u(u16_s, u16_b, format!("{}:h_q12_hi", pfx), s_p * d_p, 32767);
         oth.push((format!("{}:sum_sq", pfx), s_p));
         oth.push((format!("{}:inv_rms", pfx), s_p));
         oth.push((format!("{}:normed", pfx), s_p * d_p));
         oth.push((format!("{}:out_q14", pfx), s_p * d_p));
-        u16_s.push((format!("{}:rem_n", pfx), s_p * d_p));
-        u16_s.push((format!("{}:rem_n_c", pfx), s_p * d_p));
-        u16_s.push((format!("{}:rem_g", pfx), s_p * d_p));
-        u16_s.push((format!("{}:rem_g_c", pfx), s_p * d_p));
-        u16_s.push((format!("{}:n_lo", pfx), s_p * d_p));
-        u16_s.push((format!("{}:n_hi", pfx), s_p * d_p));
-        u16_s.push((format!("{}:n_hi_c", pfx), s_p * d_p));
+        add_u(u16_s, u16_b, format!("{}:rem_n", pfx), s_p * d_p, 16383);
+        add_u(u16_s, u16_b, format!("{}:rem_g", pfx), s_p * d_p, 16383);
+        add_u(u16_s, u16_b, format!("{}:n_lo", pfx), s_p * d_p, 65535);
+        add_u(u16_s, u16_b, format!("{}:n_hi", pfx), s_p * d_p, 32767);
     };
 
     for l in 0..n_layers {
-        add_rms(&mut u16_s, &mut oth, &format!("L{}:in_norm", l));
-        add_lin(&mut u16_s, &mut oth, &format!("L{}:q_proj", l), d_p, d_p, true);
-        add_lin(&mut u16_s, &mut oth, &format!("L{}:k_proj", l), dkv_p, d_p, false);
-        add_lin(&mut u16_s, &mut oth, &format!("L{}:v_proj", l), dkv_p, d_p, false);
+        add_rms(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:in_norm", l));
+        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:q_proj", l), d_p, d_p, true);
+        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:k_proj", l), dkv_p, d_p, false);
+        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:v_proj", l), dkv_p, d_p, false);
         for (rpfx, dim_p) in [(format!("L{}:q_rope", l), d_p), (format!("L{}:k_rope", l), dkv_p)] {
             oth.push((format!("{}:rot", rpfx), s_p * dim_p));
             oth.push((format!("{}:swap", rpfx), s_p * dim_p));
-            u16_s.push((format!("{}:rem", rpfx), s_p * dim_p));
-            u16_s.push((format!("{}:rem_c", rpfx), s_p * dim_p));
+            add_u(&mut u16_s, &mut u16_b, format!("{}:rem", rpfx), s_p * dim_p, 16383);
         }
-        add_aq(&mut u16_s, &mut oth, &format!("L{}:qaq", l), s_p * h_p, hd_p);
-        add_aq(&mut u16_s, &mut oth, &format!("L{}:kaq", l), s_p * hkv_p, hd_p);
+        add_aq(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:qaq", l), s_p * h_p, hd_p);
+        add_aq(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:kaq", l), s_p * hkv_p, hd_p);
         oth.push((format!("L{}:qk_i32", l), h_p * s_p * s_p));
         oth.push((format!("L{}:t1", l), h_p * s_p * s_p));
-        u16_s.push((format!("L{}:rem_t1", l), h_p * s_p * s_p));
-        u16_s.push((format!("L{}:t1_lo", l), h_p * s_p * s_p));
-        u16_s.push((format!("L{}:t1_hi", l), h_p * s_p * s_p));
-        u16_s.push((format!("L{}:t1_hi_c", l), h_p * s_p * s_p));
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:rem_t1", l), h_p * s_p * s_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:t1_lo", l), h_p * s_p * s_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:t1_hi", l), h_p * s_p * s_p, 32767);
         oth.push((format!("L{}:score", l), h_p * s_p * s_p));
-        u16_s.push((format!("L{}:rem_sc", l), h_p * s_p * s_p));
-        u16_s.push((format!("L{}:rem_sc_c", l), h_p * s_p * s_p));
-        u16_s.push((format!("L{}:sc_lo", l), h_p * s_p * s_p));
-        u16_s.push((format!("L{}:sc_hi", l), h_p * s_p * s_p));
-        u16_s.push((format!("L{}:sc_hi_c", l), h_p * s_p * s_p));
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:rem_sc", l), h_p * s_p * s_p, 16383);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:sc_lo", l), h_p * s_p * s_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:sc_hi", l), h_p * s_p * s_p, 32767);
         oth.push((format!("L{}:max_s", l), h_p * s_p));
-        u16_s.push((format!("L{}:exp_diff", l), h_p * s_p * s_p));
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:exp_diff", l), h_p * s_p * s_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:ed_clamped", l), h_p * s_p * s_p, 1);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:ed_ov_lo", l), h_p * s_p * s_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:ed_ov_hi", l), h_p * s_p * s_p, 32767);
         oth.push((format!("L{}:exp_w_raw", l), h_p * s_p * s_p));
         oth.push((format!("L{}:exp_w", l), h_p * s_p * s_p));
         oth.push((format!("L{}:denom", l), h_p * s_p));
@@ -369,50 +383,47 @@ fn build_main_layout(
         oth.push((format!("L{}:r_attn", l), h_p * s_p * hd_p));
         oth.push((format!("L{}:sgn_a", l), h_p * s_p * hd_p));
         oth.push((format!("L{}:abs_acc", l), h_p * s_p * hd_p));
-        u16_s.push((format!("L{}:s_neg_a", l), h_p * s_p * hd_p));
-        u16_s.push((format!("L{}:s_neg_a_c", l), h_p * s_p * hd_p));
-        u16_s.push((format!("L{}:aa_lo", l), h_p * s_p * hd_p));
-        u16_s.push((format!("L{}:aa_mid", l), h_p * s_p * hd_p));
-        u16_s.push((format!("L{}:aa_hi", l), h_p * s_p * hd_p));
-        u16_s.push((format!("L{}:ra_p_hi", l), h_p * s_p * hd_p));
-        u16_s.push((format!("L{}:ra_p_lo", l), h_p * s_p * hd_p));
-        u16_s.push((format!("L{}:ra_m_hi", l), h_p * s_p * hd_p));
-        u16_s.push((format!("L{}:ra_m_lo", l), h_p * s_p * hd_p));
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:s_neg_a", l), h_p * s_p * hd_p, 1);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:aa_lo", l), h_p * s_p * hd_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:aa_mid", l), h_p * s_p * hd_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:aa_hi", l), h_p * s_p * hd_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:ra_p_hi", l), h_p * s_p * hd_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:ra_p_lo", l), h_p * s_p * hd_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:ra_m_hi", l), h_p * s_p * hd_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:ra_m_lo", l), h_p * s_p * hd_p, 65535);
         oth.push((format!("L{}:attn_out", l), s_p * d_p));
-        add_lin(&mut u16_s, &mut oth, &format!("L{}:o_proj", l), d_p, d_p, true);
+        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:o_proj", l), d_p, d_p, true);
         oth.push((format!("L{}:res_mid", l), s_p * d_p));
-        add_rms(&mut u16_s, &mut oth, &format!("L{}:post_norm", l));
-        add_lin(&mut u16_s, &mut oth, &format!("L{}:gate_proj", l), dffn_p, d_p, true);
-        add_lin(&mut u16_s, &mut oth, &format!("L{}:up_proj", l), dffn_p, d_p, false);
-        u16_s.push((format!("L{}:silu_idx", l), s_p * dffn_p));
-        u16_s.push((format!("L{}:r_g", l), s_p * dffn_p));
-        u16_s.push((format!("L{}:r_g_c", l), s_p * dffn_p));
+        add_rms(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:post_norm", l));
+        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:gate_proj", l), dffn_p, d_p, true);
+        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:up_proj", l), dffn_p, d_p, false);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:silu_idx", l), s_p * dffn_p, 65535);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:r_g", l), s_p * dffn_p, 31);
         oth.push((format!("L{}:silu_val", l), s_p * dffn_p));
         oth.push((format!("L{}:swiglu_q14", l), s_p * dffn_p));
-        u16_s.push((format!("L{}:rem_sw", l), s_p * dffn_p));
-        u16_s.push((format!("L{}:rem_sw_c", l), s_p * dffn_p));
-        add_lin(&mut u16_s, &mut oth, &format!("L{}:down_proj", l), d_p, dffn_p, true);
+        add_u(&mut u16_s, &mut u16_b, format!("L{}:rem_sw", l), s_p * dffn_p, 511);
+        add_lin(&mut u16_s, &mut u16_b, &mut oth, &format!("L{}:down_proj", l), d_p, dffn_p, true);
         oth.push((format!("res_{}", l + 1), s_p * d_p));
     }
 
-    add_rms(&mut u16_s, &mut oth, "final_norm");
-    add_lin(&mut u16_s, &mut oth, "lm_head", v_p, d_p, true);
-    u16_s.push(("am_hi".into(), sg_p * v_p));
-    u16_s.push(("am_hi_c".into(), sg_p * v_p));
-    u16_s.push(("am_lo".into(), sg_p * v_p));
+    add_rms(&mut u16_s, &mut u16_b, &mut oth, "final_norm");
+    add_lin(&mut u16_s, &mut u16_b, &mut oth, "lm_head", v_p, d_p, true);
+    add_u(&mut u16_s, &mut u16_b, "am_hi".into(), sg_p * v_p, 16383);
+    add_u(&mut u16_s, &mut u16_b, "am_lo".into(), sg_p * v_p, 65535);
 
     let u16_inner = ArenaLayout::new(u16_s);
-    let mut top = Vec::with_capacity(oth.len() + 8);
+    let mut top = Vec::with_capacity(oth.len() + 9);
     top.push(("U16_POOL".into(), u16_inner.total_pow2));
     top.extend(oth);
     top.push(("m_u16".into(), LUT_SIZE));
+    top.push(("m_u16_c".into(), LUT_SIZE));
     top.push(("silu_q_idx".into(), next_pow2(n_layers * s_p * dffn_p)));
     top.push(("silu_q_val".into(), next_pow2(n_layers * s_p * dffn_p)));
     top.push(("m_silu".into(), LUT_SIZE));
     top.push(("exp_q_idx".into(), next_pow2(n_layers * h_p * s_p * s_p)));
     top.push(("exp_q_val".into(), next_pow2(n_layers * h_p * s_p * s_p)));
     top.push(("m_exp".into(), LUT_SIZE));
-    (ArenaLayout::new(top), u16_inner)
+    (ArenaLayout::new(top), u16_inner, u16_b)
 }
 
 // ---------- Binary Reader ----------
@@ -637,7 +648,88 @@ fn verify_deg3_bilin_zerocheck(
     Ok((r_pt, [fins[0], fins[1], fins[2], fins[3], fins[4]]))
 }
 
-fn verify_logup_piop(
+fn verify_rational_tree_gkr(
+    r: &mut Rdr,
+    k: usize,
+    tr: &mut Ts02Transcript,
+    tag: &[u8],
+) -> Result<(Fp2, Fp2, Vec<Fp2>, Fp2, Fp2), String> {
+    let p_root = r.fp2()?;
+    let q_root = r.fp2()?;
+    if q_root == Fp2::ZERO {
+        return Err(format!("gkr {}: zero denominator root", String::from_utf8_lossy(tag)));
+    }
+    let n_layers = r.u32()? as usize;
+    if n_layers != k {
+        return Err(format!("gkr {}: expected {} layers, got {}", String::from_utf8_lossy(tag), k, n_layers));
+    }
+    tr.absorb_fp2s(&[tag, b":root"].concat(), &[p_root, q_root]);
+
+    let mut r_cur: Vec<Fp2> = Vec::new();
+    let mut v_p = p_root;
+    let mut v_q = q_root;
+
+    for ell in 0..k {
+        let ltag = [tag, format!(":l{}", ell).as_bytes()].concat();
+        let polys = r.polys()?;
+        let fins = r.fp2_vec()?;
+        if ell == 0 {
+            if !polys.is_empty() || fins.len() != 4 {
+                return Err(format!("gkr {}: invalid layer 0 shape", String::from_utf8_lossy(tag)));
+            }
+            let (c_p0, c_p1, c_q0, c_q1) = (fins[0], fins[1], fins[2], fins[3]);
+            if c_p0.mul(c_q1).add(c_p1.mul(c_q0)) != v_p {
+                return Err(format!("gkr {}: layer 0 P gate mismatch", String::from_utf8_lossy(tag)));
+            }
+            if c_q0.mul(c_q1) != v_q {
+                return Err(format!("gkr {}: layer 0 Q gate mismatch", String::from_utf8_lossy(tag)));
+            }
+            tr.absorb_fp2s(&[ltag.as_slice(), b":l0fin"].concat(), &fins);
+            let tau = tr.squeeze_fp2(&[ltag.as_slice(), b":tau"].concat());
+            r_cur = vec![tau];
+            let one_m_t = Fp2::ONE.sub(tau);
+            v_p = one_m_t.mul(c_p0).add(tau.mul(c_p1));
+            v_q = one_m_t.mul(c_q0).add(tau.mul(c_q1));
+        } else {
+            let lam = tr.squeeze_fp2(&[ltag.as_slice(), b":lam"].concat());
+            if fins.len() != 5 {
+                return Err(format!("gkr {}: layer {} fins len != 5", String::from_utf8_lossy(tag), ell));
+            }
+            let claimed_sum = v_p.add(lam.mul(v_q));
+            let (x_star, exp_val) = verify_general_sumcheck(
+                claimed_sum,
+                &polys,
+                &fins,
+                3,
+                ell,
+                tr,
+                &[ltag.as_slice(), b":sc"].concat(),
+            )?;
+            let (f_eq, c_p0, c_p1, c_q0, c_q1) = (fins[0], fins[1], fins[2], fins[3], fins[4]);
+            let ver_eq = eval_eq_point(&r_cur, &x_star);
+            if f_eq != ver_eq {
+                return Err(format!("gkr {}: layer {} eq mismatch", String::from_utf8_lossy(tag), ell));
+            }
+            let p_gate = c_p0.mul(c_q1).add(c_p1.mul(c_q0));
+            let q_gate = c_q0.mul(c_q1);
+            if ver_eq.mul(p_gate.add(lam.mul(q_gate))) != exp_val {
+                return Err(format!("gkr {}: layer {} gate identity mismatch", String::from_utf8_lossy(tag), ell));
+            }
+            let tau = tr.squeeze_fp2(&[ltag.as_slice(), b":tau"].concat());
+            let mut nxt_r = Vec::with_capacity(ell + 1);
+            nxt_r.push(tau);
+            nxt_r.extend_from_slice(&x_star);
+            r_cur = nxt_r;
+            let one_m_t = Fp2::ONE.sub(tau);
+            v_p = one_m_t.mul(c_p0).add(tau.mul(c_p1));
+            v_q = one_m_t.mul(c_q0).add(tau.mul(c_q1));
+        }
+    }
+
+    Ok((p_root, q_root, r_cur, v_p, v_q))
+}
+
+fn verify_gkr_logup(
     r: &mut Rdr,
     q_bits: usize,
     id_lut: &[i32],
@@ -646,79 +738,50 @@ fn verify_logup_piop(
     beta: Fp2,
     tr: &mut Ts02Transcript,
     tag: &[u8],
-) -> Result<(Vec<(&'static str, Vec<Fp2>, Fp2)>, Vec<(&'static str, Vec<Fp2>, Fp2)>), String> {
-    let sum_v = r.fp2()?;
-    let polys_sw = r.polys()?;
-    let v_hw_s = r.fp2()?;
-    let polys_st = r.polys()?;
-    let v_ht_s = r.fp2()?;
-    let polys_zw = r.polys()?;
-    let fin_zw = r.fp2_vec()?;
-    let polys_zt = r.polys()?;
-    let fin_zt = r.fp2_vec()?;
-
+) -> Result<Vec<(&'static str, Vec<Fp2>, Fp2)>, String> {
     let t_bits = 16usize;
-    let (r_sw, exp_sw) = verify_general_sumcheck(sum_v, &polys_sw, &[v_hw_s], 1, q_bits, tr, &[tag, b":sum_w"].concat())?;
-    if v_hw_s != exp_sw {
-        return Err(format!("logup {}: hw sum mismatch", String::from_utf8_lossy(tag)));
+    let (pw_r, qw_r, r_w, vp_w, vq_w) = verify_rational_tree_gkr(r, q_bits, tr, &[tag, b":w"].concat())?;
+    let (pt_r, qt_r, r_t, vp_t, vq_t) = verify_rational_tree_gkr(r, t_bits, tr, &[tag, b":t"].concat())?;
+    let leaf_q_evals = r.fp2_vec()?;
+
+    if pw_r.mul(qt_r) != pt_r.mul(qw_r) {
+        return Err(format!("gkr_logup {}: rational sum cross-product mismatch", String::from_utf8_lossy(tag)));
     }
-    let (r_st, exp_st) = verify_general_sumcheck(sum_v, &polys_st, &[v_ht_s], 1, t_bits, tr, &[tag, b":sum_t"].concat())?;
-    if v_ht_s != exp_st {
-        return Err(format!("logup {}: ht sum mismatch", String::from_utf8_lossy(tag)));
+    if vp_w != Fp2::ONE {
+        return Err(format!("gkr_logup {}: query leaf numerator != 1", String::from_utf8_lossy(tag)));
     }
 
-    let rz_w = tr.squeeze_fp2_vec(&[tag, b":rz_w"].concat(), q_bits);
-    let (r_zw, exp_zw) = verify_general_sumcheck(Fp2::ZERO, &polys_zw, &fin_zw, 3, q_bits, tr, &[tag, b":zc_w"].concat())?;
-    let ver_eq_w = eval_eq_point(&rz_w, &r_zw);
-    if fin_zw.len() < 3 || fin_zw[0] != ver_eq_w {
-        return Err(format!("logup {}: zw eq mismatch", String::from_utf8_lossy(tag)));
-    }
-    if val_lut.is_none() {
-        if fin_zw.len() != 3 {
-            return Err("logup 1d zw fin len != 3".into());
-        }
-        let denom = beta.sub(fin_zw[2]);
-        if ver_eq_w.mul(fin_zw[1].mul(denom).sub(Fp2::ONE)) != exp_zw {
-            return Err(format!("logup {}: zw 1d identity mismatch", String::from_utf8_lossy(tag)));
-        }
-    } else {
-        if fin_zw.len() != 4 {
-            return Err("logup 2d zw fin len != 4".into());
-        }
-        let denom = beta.sub(fin_zw[2]).sub(alpha.mul(fin_zw[3]));
-        if ver_eq_w.mul(fin_zw[1].mul(denom).sub(Fp2::ONE)) != exp_zw {
-            return Err(format!("logup {}: zw 2d identity mismatch", String::from_utf8_lossy(tag)));
-        }
-    }
-
-    let rz_t = tr.squeeze_fp2_vec(&[tag, b":rz_t"].concat(), t_bits);
-    let (r_zt, exp_zt) = verify_general_sumcheck(Fp2::ZERO, &polys_zt, &fin_zt, 3, t_bits, tr, &[tag, b":zc_t"].concat())?;
-    let ver_eq_t = eval_eq_point(&rz_t, &r_zt);
-    if fin_zt.len() != 4 || fin_zt[0] != ver_eq_t {
-        return Err(format!("logup {}: zt eq mismatch", String::from_utf8_lossy(tag)));
-    }
-    let tk_e = eval_vec_mle_i32(id_lut, &r_zt);
-    let den_e = if let Some(vl) = val_lut {
-        let tv_e = eval_vec_mle_i32(vl, &r_zt);
-        beta.sub(tk_e).sub(alpha.mul(tv_e))
+    let tk_e = eval_vec_mle_i32(id_lut, &r_t);
+    let ver_qt = if let Some(vl) = val_lut {
+        let tv_e = eval_vec_mle_i32(vl, &r_t);
+        beta.sub(tk_e.add(alpha.mul(tv_e)))
     } else {
         beta.sub(tk_e)
     };
-    if fin_zt[2] != den_e || ver_eq_t.mul(fin_zt[1].mul(den_e).sub(fin_zt[3])) != exp_zt {
-        return Err(format!("logup {}: zt identity mismatch", String::from_utf8_lossy(tag)));
+    if vq_t != ver_qt {
+        return Err(format!("gkr_logup {}: public table leaf denominator mismatch", String::from_utf8_lossy(tag)));
     }
 
-    let mut main_c = vec![("qk", r_zw.clone(), fin_zw[2]), ("m", r_zt.clone(), fin_zt[3])];
-    if val_lut.is_some() {
-        main_c.push(("qv", r_zw.clone(), fin_zw[3]));
+    let mut main_c = Vec::new();
+    if val_lut.is_none() {
+        if !leaf_q_evals.is_empty() {
+            return Err(format!("gkr_logup {}: unexpected 2D leaf evals", String::from_utf8_lossy(tag)));
+        }
+        main_c.push(("qk", r_w, beta.sub(vq_w)));
+    } else {
+        if leaf_q_evals.len() != 2 {
+            return Err(format!("gkr_logup {}: expected 2 leaf query evals", String::from_utf8_lossy(tag)));
+        }
+        let (v_qk, v_qv) = (leaf_q_evals[0], leaf_q_evals[1]);
+        if beta.sub(v_qk.add(alpha.mul(v_qv))) != vq_w {
+            return Err(format!("gkr_logup {}: 2D query leaf denominator mismatch", String::from_utf8_lossy(tag)));
+        }
+        tr.absorb_fp2s(&[tag, b":qleaf"].concat(), &leaf_q_evals);
+        main_c.push(("qk", r_w.clone(), v_qk));
+        main_c.push(("qv", r_w, v_qv));
     }
-    let inv_c = vec![
-        ("hw", r_sw, v_hw_s),
-        ("ht", r_st, v_ht_s),
-        ("hw", r_zw, fin_zw[1]),
-        ("ht", r_zt, fin_zt[1]),
-    ];
-    Ok((main_c, inv_c))
+    main_c.push(("m", r_t, vp_t));
+    Ok(main_c)
 }
 
 // ---------- Public Verification Entry Point ----------
@@ -791,8 +854,8 @@ fn verify_ts03_bundle_inner(
     let hd = d / h;
     let d_kv = h_kv * hd;
     let gqa = h / h_kv;
-    if hd < 2 || !hd.is_power_of_two() || !gqa.is_power_of_two() {
-        return Err("invalid head_dim or gqa (must be power of two, hd >= 2)".into());
+    if hd < 2 || !hd.is_power_of_two() {
+        return Err("invalid head_dim (must be power of two, hd >= 2)".into());
     }
     let inv_sqrt_hd_q14 = ((1.0 / (hd as f64).sqrt()) * 16384.0).round() as u64;
 
@@ -850,7 +913,7 @@ fn verify_ts03_bundle_inner(
     let s = seq_tokens.len();
     let sg = gen_tokens.len();
     let end_pos = prompt_len.checked_sub(1).and_then(|g| g.checked_add(sg));
-    if s < 2 || s > rmp || !s.is_power_of_two() || sg == 0 || prompt_len == 0 || claimed_max.len() != sg || end_pos.map_or(true, |ep| ep > s) {
+    if s < 2 || s > rmp || sg == 0 || prompt_len == 0 || claimed_max.len() != sg || end_pos.map_or(true, |ep| ep > s) {
         return Err("invalid token lengths".into());
     }
     let g0 = prompt_len - 1;
@@ -866,10 +929,9 @@ fn verify_ts03_bundle_inner(
     }
 
     let root_main = r.bytes32()?;
-    let root_inv = r.bytes32()?;
 
     let wgt_layout = build_weight_layout(n_layers, d, d_ffn, h, h_kv, vocab, rmp, bias_mask);
-    let (main_layout, u16_inner) = build_main_layout(n_layers, d, d_ffn, h, h_kv, vocab, s, sg);
+    let (main_layout, u16_inner, u16_bounds) = build_main_layout(n_layers, d, d_ffn, h, h_kv, vocab, s, sg);
 
     let s_p = next_pow2(s);
     let sg_p = next_pow2(sg);
@@ -877,6 +939,7 @@ fn verify_ts03_bundle_inner(
     let dffn_p = next_pow2(d_ffn);
     let v_p = next_pow2(vocab);
     let h_p = next_pow2(h);
+    let hkv_p = next_pow2(h_kv);
     let hd_p = next_pow2(hd);
     let s_bits = s_p.trailing_zeros() as usize;
     let sg_bits = sg_p.trailing_zeros() as usize;
@@ -885,21 +948,13 @@ fn verify_ts03_bundle_inner(
     let dffn_bits = dffn_p.trailing_zeros() as usize;
     let v_bits = v_p.trailing_zeros() as usize;
     let h_bits = h_p.trailing_zeros() as usize;
+    let hkv_bits = hkv_p.trailing_zeros() as usize;
     let hd_bits = hd_p.trailing_zeros() as usize;
-    let gqa_bits = gqa.trailing_zeros() as usize;
 
     let silu_q_len = next_pow2(n_layers * s_p * dffn_p);
     let exp_q_len = next_pow2(n_layers * h_p * s_p * s_p);
-    let inv_layout = ArenaLayout::new(vec![
-        ("hw_u16".into(), u16_inner.total_pow2),
-        ("ht_u16".into(), LUT_SIZE),
-        ("hw_silu".into(), silu_q_len),
-        ("ht_silu".into(), LUT_SIZE),
-        ("hw_exp".into(), exp_q_len),
-        ("ht_exp".into(), LUT_SIZE),
-    ]);
 
-    let mut tr = Ts02Transcript::new(b"TOKENSCOPE-TS03-BASEFOLD");
+    let mut tr = Ts02Transcript::new(b"TOKENSCOPE-TS03-M2-BASEFOLD");
     tr.absorb_bytes(b"weight_digest", &computed_digest);
     tr.absorb_bytes(b"weight_root", &weight_root);
     tr.absorb_i32s(
@@ -925,14 +980,14 @@ fn verify_ts03_bundle_inner(
 
     let alpha_u16 = tr.squeeze_fp2(b"lu:u16:a");
     let beta_u16 = tr.squeeze_fp2(b"lu:u16:b");
+    let alpha_u16c = tr.squeeze_fp2(b"lu:u16c:a");
+    let beta_u16c = tr.squeeze_fp2(b"lu:u16c:b");
     let alpha_silu = tr.squeeze_fp2(b"lu:silu:a");
     let beta_silu = tr.squeeze_fp2(b"lu:silu:b");
     let alpha_exp = tr.squeeze_fp2(b"lu:exp:a");
     let beta_exp = tr.squeeze_fp2(b"lu:exp:b");
-    tr.absorb_bytes(b"root_inv", &root_inv);
 
     let mut main_claims: Vec<(Vec<Fp2>, Fp2)> = Vec::new();
-    let mut inv_claims: Vec<(Vec<Fp2>, Fp2)> = Vec::new();
     let mut weight_claims: Vec<(Vec<Fp2>, Fp2)> = Vec::new();
 
     macro_rules! add_main {
@@ -979,10 +1034,13 @@ fn verify_ts03_bundle_inner(
                      main_claims: &mut Vec<(Vec<Fp2>, Fp2)>,
                      pfx: &str,
                      inp_name: &str,
-                     rows: usize,
+                     r_outer: usize,
+                     r_inner: usize,
                      cols: usize|
      -> Result<(), String> {
-        let rp_a = next_pow2(rows);
+        let r_op = next_pow2(r_outer);
+        let r_ip = next_pow2(r_inner);
+        let rp_a = r_op * r_ip;
         let cp_a = next_pow2(cols);
         let r_b = rp_a.trailing_zeros() as usize;
         let c_b = cp_a.trailing_zeros() as usize;
@@ -999,28 +1057,30 @@ fn verify_ts03_bundle_inner(
 
         let r_aq = tr.squeeze_fp2_vec(&[tag, b":aq"].concat(), c_b + r_b);
         let r_row = &r_aq[c_b..];
-        if aq_vals.len() != 18 {
-            return Err(format!("{}: aq_vals len != 18", pfx));
+        if aq_vals.len() != 17 {
+            return Err(format!("{}: aq_vals len != 17", pfx));
         }
-        let [v_xi, v_qr, v_sgn, v_abh, v_xo, v_xoc, v_sn, v_snc, v_qp, v_qm, v_pl, v_ph, v_phc, v_ml, v_mh, v_st, v_stm1, v_stm1c]: [Fp2; 18] =
+        let [v_xi, v_qr, v_sgn, v_abh, v_xo, v_sn, v_qpl, v_qph, v_qml, v_qmh, v_pl, v_ph, v_ml, v_mh, v_st, v_stm1l, v_stm1h]: [Fp2; 17] =
             aq_vals.as_slice().try_into().unwrap();
-        if v_xi.add(Fp2(127, 0)) != v_xo || v_xo.add(v_xoc) != Fp2(254, 0) {
-            return Err(format!("{}: x_i8 range mismatch", pfx));
+        if v_xi.add(Fp2(127, 0)) != v_xo {
+            return Err(format!("{}: x_i8 offset mismatch", pfx));
         }
-        if v_st.sub(Fp2::ONE) != v_stm1 || v_stm1.add(v_stm1c) != Fp2(32767, 0) {
-            return Err(format!("{}: step range mismatch", pfx));
+        if v_st.sub(Fp2::ONE) != v_stm1l.add(v_stm1h.mul(Fp2(65536, 0))) {
+            return Err(format!("{}: step limb mismatch", pfx));
         }
-        if v_sn.add(v_snc) != Fp2::ONE || v_sgn.add(v_sn.add(v_sn)) != Fp2::ONE {
+        if v_sgn.add(v_sn.add(v_sn)) != Fp2::ONE {
             return Err(format!("{}: sgn/s_neg link mismatch", pfx));
         }
-        if v_ph.add(v_phc) != Fp2(255, 0) || v_abh != v_pl.add(v_ph.mul(Fp2(65536, 0))) {
+        if v_abh != v_pl.add(v_ph.mul(Fp2(65536, 0))) {
             return Err(format!("{}: abs_h bound mismatch", pfx));
         }
         if v_st.mul(Fp2(127, 0)).sub(v_abh) != v_ml.add(v_mh.mul(Fp2(65536, 0))) {
             return Err(format!("{}: |H| <= 127*step mismatch", pfx));
         }
         let two_qr = v_qr.add(v_qr);
-        if v_st.sub(v_sn).add(two_qr) != v_qp || v_st.sub(Fp2::ONE).add(v_sn).sub(two_qr) != v_qm {
+        if v_st.sub(v_sn).add(two_qr) != v_qpl.add(v_qph.mul(Fp2(65536, 0)))
+            || v_st.sub(Fp2::ONE).add(v_sn).sub(two_qr) != v_qml.add(v_qmh.mul(Fp2(65536, 0)))
+        {
             return Err(format!("{}: tie-break qrem bound mismatch", pfx));
         }
 
@@ -1034,14 +1094,13 @@ fn verify_ts03_bundle_inner(
         }
         for (nm, v) in [
             ("x_off", v_xo),
-            ("x_off_c", v_xoc),
             ("s_neg", v_sn),
-            ("s_neg_c", v_snc),
-            ("qrem_p", v_qp),
-            ("qrem_m", v_qm),
+            ("qrem_p_lo", v_qpl),
+            ("qrem_p_hi", v_qph),
+            ("qrem_m_lo", v_qml),
+            ("qrem_m_hi", v_qmh),
             ("ab_p_lo", v_pl),
             ("ab_p_hi", v_ph),
-            ("ab_p_hi_c", v_phc),
             ("ab_m_lo", v_ml),
             ("ab_m_hi", v_mh),
         ] {
@@ -1049,7 +1108,7 @@ fn verify_ts03_bundle_inner(
             main_claims.push(main_layout.to_global("U16_POOL", &p_in, v)?);
         }
         main_claims.push(main_layout.to_global(&format!("{}:step", pfx), r_row, v_st)?);
-        for (nm, v) in [("step_m1", v_stm1), ("step_m1_c", v_stm1c)] {
+        for (nm, v) in [("step_m1_lo", v_stm1l), ("step_m1_hi", v_stm1h)] {
             let (p_in, _) = u16_inner.to_global(&format!("{}:{}", pfx, nm), r_row, v)?;
             main_claims.push(main_layout.to_global("U16_POOL", &p_in, v)?);
         }
@@ -1083,24 +1142,29 @@ fn verify_ts03_bundle_inner(
         main_claims.push(main_layout.to_global(&format!("{}:abs_h", pfx), &r_sgz, fins_sg[3])?);
         main_claims.push(main_layout.to_global(&format!("{}:abs_h", pfx), &r_sgz, fins_sg[4])?);
 
+        let rows = r_outer * r_inner;
         if imax_l.len() != rows || hmax_l.len() != rows || step_l.len() != rows {
             return Err(format!("{}: minimal-step witness length mismatch", pfx));
         }
-        for r_idx in 0..rows {
-            let im = imax_l[r_idx];
-            let hm = hmax_l[r_idx] as i64;
-            let stv = step_l[r_idx] as i64;
-            if im < 0 || (im as usize) >= cols {
-                return Err(format!("{}: imax out of bounds", pfx));
+        for ro in 0..r_outer {
+            for ri in 0..r_inner {
+                let flat_i = ro * r_inner + ri;
+                let r_idx = ro * r_ip + ri;
+                let im = imax_l[flat_i];
+                let hm = hmax_l[flat_i] as i64;
+                let stv = step_l[flat_i] as i64;
+                if im < 0 || (im as usize) >= cols {
+                    return Err(format!("{}: imax out of bounds", pfx));
+                }
+                let exp_st = ((hm.abs() + 126) / 127).max(1);
+                if stv != exp_st {
+                    return Err(format!("{}: step minimality violated", pfx));
+                }
+                let mut pt_in = bool_pt(im as usize, c_b);
+                pt_in.extend(bool_pt(r_idx, r_b));
+                main_claims.push(main_layout.to_global(inp_name, &pt_in, Fp2::from_i64(hm))?);
+                main_claims.push(main_layout.to_global(&format!("{}:step", pfx), &bool_pt(r_idx, r_b), Fp2::from_i64(stv))?);
             }
-            let exp_st = ((hm.abs() + 126) / 127).max(1);
-            if stv != exp_st {
-                return Err(format!("{}: step minimality violated", pfx));
-            }
-            let mut pt_in = bool_pt(im as usize, c_b);
-            pt_in.extend(bool_pt(r_idx, r_b));
-            main_claims.push(main_layout.to_global(inp_name, &pt_in, Fp2::from_i64(hm))?);
-            main_claims.push(main_layout.to_global(&format!("{}:step", pfx), &bool_pt(r_idx, r_b), Fp2::from_i64(stv))?);
         }
         tr.absorb_i32s(&[tag, b":imax"].concat(), &imax_l);
         tr.absorb_i32s(&[tag, b":hmax"].concat(), &hmax_l);
@@ -1190,22 +1254,22 @@ fn verify_ts03_bundle_inner(
         main_claims.push(main_layout.to_global(&format!("{}:step", in_pfx), r_s, sb_fins[5])?);
         weight_claims.push(wgt_layout.to_global(&format!("{}:mw", pfx), r_n, sb_fins[6])?);
         if has_bias {
-            weight_claims.push(wgt_layout.to_global(&format!("{}:b", pfx), r_n, sb_fins[7])?);
+            let sum_s = eval_lt_const(r_s, s);
+            let inv_s = sum_s.inv().ok_or_else(|| format!("{}: zero valid_s factor", pfx))?;
+            let v_b = sb_fins[7].mul(inv_s);
+            weight_claims.push(wgt_layout.to_global(&format!("{}:b", pfx), r_n, v_b)?);
         }
 
         let r_rc = tr.squeeze_fp2_vec(&[tag, b":rc"].concat(), n_b + s_bits);
-        if rc_vals.len() != 6 {
-            return Err(format!("{}: rc_vals len != 6", pfx));
+        if rc_vals.len() != 3 {
+            return Err(format!("{}: rc_vals len != 3", pfx));
         }
-        let [v_yq, v_rh, v_rhc, v_yh, v_yhc, v_yl]: [Fp2; 6] = rc_vals.as_slice().try_into().unwrap();
-        if v_rh.add(v_rhc) != Fp2(63, 0) || v_yh.add(v_yhc) != Fp2(32767, 0) {
-            return Err(format!("{}: range complement mismatch", pfx));
-        }
+        let [v_yq, v_yh, v_yl]: [Fp2; 3] = rc_vals.as_slice().try_into().unwrap();
         if v_yq.add(Fp2(Y_Q14_OFFSET, 0)) != v_yh.mul(Fp2(65536, 0)).add(v_yl) {
             return Err(format!("{}: y_q14 limb decomposition mismatch", pfx));
         }
         main_claims.push(main_layout.to_global(&format!("{}:y_q14", pfx), &r_rc, v_yq)?);
-        for (nm, v) in [("r_hi", v_rh), ("r_hi_c", v_rhc), ("y_hi", v_yh), ("y_hi_c", v_yhc), ("y_lo", v_yl)] {
+        for (nm, v) in [("y_hi", v_yh), ("y_lo", v_yl)] {
             let (p_in, _) = u16_inner.to_global(&format!("{}:{}", pfx, nm), &r_rc, v)?;
             main_claims.push(main_layout.to_global("U16_POOL", &p_in, v)?);
         }
@@ -1215,7 +1279,7 @@ fn verify_ts03_bundle_inner(
             if has_aq != 1 {
                 return Err(format!("{}: missing aq block", pfx));
             }
-            verify_aq(r, tr, main_claims, pfx, inp_name, s, k_in)?;
+            verify_aq(r, tr, main_claims, pfx, inp_name, s, 1, k_in)?;
         } else if has_aq != 0 {
             return Err(format!("{}: unexpected aq block", pfx));
         }
@@ -1244,27 +1308,23 @@ fn verify_ts03_bundle_inner(
         let rc_vals = r.fp2_vec()?;
 
         let r_sh = tr.squeeze_fp2_vec(&[tag, b":sh"].concat(), d_bits + s_bits);
-        if sh_vals.len() != 7 {
-            return Err(format!("{}: sh_vals len != 7", pfx));
+        if sh_vals.len() != 5 {
+            return Err(format!("{}: sh_vals len != 5", pfx));
         }
-        let [v_res, v_hq12, v_rq12, v_rq12c, v_hlo, v_hhi, v_hhic]: [Fp2; 7] =
+        let [v_res, v_hq12, v_rq12, v_hlo, v_hhi]: [Fp2; 5] =
             sh_vals.as_slice().try_into().unwrap();
-        if v_rq12.add(v_rq12c) != Fp2(3, 0) || v_hq12.mul(Fp2(4, 0)).add(v_rq12) != v_res {
+        if v_hq12.mul(Fp2(4, 0)).add(v_rq12) != v_res {
             return Err(format!("{}: h_q12 shift mismatch", pfx));
         }
-        if v_hhi.add(v_hhic) != Fp2(255, 0)
-            || v_hq12.add(Fp2(1u64 << 23, 0)) != v_hlo.add(v_hhi.mul(Fp2(65536, 0)))
-        {
+        if v_hq12.add(Fp2(1u64 << 30, 0)) != v_hlo.add(v_hhi.mul(Fp2(65536, 0))) {
             return Err(format!("{}: h_q12 range bound mismatch", pfx));
         }
         main_claims.push(main_layout.to_global(res_name, &r_sh, v_res)?);
         main_claims.push(main_layout.to_global(&format!("{}:h_q12", pfx), &r_sh, v_hq12)?);
         for (nm, v) in [
             ("r_q12", v_rq12),
-            ("r_q12_c", v_rq12c),
             ("h_q12_lo", v_hlo),
             ("h_q12_hi", v_hhi),
-            ("h_q12_hi_c", v_hhic),
         ] {
             let (p_in, _) = u16_inner.to_global(&format!("{}:{}", pfx, nm), &r_sh, v)?;
             main_claims.push(main_layout.to_global("U16_POOL", &p_in, v)?);
@@ -1320,25 +1380,15 @@ fn verify_ts03_bundle_inner(
         main_claims.push(main_layout.to_global("U16_POOL", &p_in2, f2[4])?);
 
         let r_c = tr.squeeze_fp2_vec(&[tag, b":rc"].concat(), d_bits + s_bits);
-        if rc_vals.len() != 8 {
-            return Err(format!("{}: rc_vals len != 8", pfx));
+        if rc_vals.len() != 3 {
+            return Err(format!("{}: rc_vals len != 3", pfx));
         }
-        let [rn, rnc, rg, rgc, v_nm, v_nlo, v_nhi, v_nhic]: [Fp2; 8] =
-            rc_vals.as_slice().try_into().unwrap();
-        if rn.add(rnc) != Fp2(16383, 0) || rg.add(rgc) != Fp2(16383, 0) {
-            return Err(format!("{}: rmsnorm rem complement mismatch", pfx));
-        }
-        if v_nhi.add(v_nhic) != Fp2(32767, 0)
-            || v_nm.add(Fp2(1u64 << 30, 0)) != v_nlo.add(v_nhi.mul(Fp2(65536, 0)))
-        {
+        let [v_nm, v_nlo, v_nhi]: [Fp2; 3] = rc_vals.as_slice().try_into().unwrap();
+        if v_nm.add(Fp2(1u64 << 30, 0)) != v_nlo.add(v_nhi.mul(Fp2(65536, 0))) {
             return Err(format!("{}: rmsnorm normed bound mismatch", pfx));
         }
-        for (nm, v) in [("rem_n", rn), ("rem_n_c", rnc), ("rem_g", rg), ("rem_g_c", rgc)] {
-            let (pi, _) = u16_inner.to_global(&format!("{}:{}", pfx, nm), &r_c, v)?;
-            main_claims.push(main_layout.to_global("U16_POOL", &pi, v)?);
-        }
         main_claims.push(main_layout.to_global(&format!("{}:normed", pfx), &r_c, v_nm)?);
-        for (nm, v) in [("n_lo", v_nlo), ("n_hi", v_nhi), ("n_hi_c", v_nhic)] {
+        for (nm, v) in [("n_lo", v_nlo), ("n_hi", v_nhi)] {
             let (pi, _) = u16_inner.to_global(&format!("{}:{}", pfx, nm), &r_c, v)?;
             main_claims.push(main_layout.to_global("U16_POOL", &pi, v)?);
         }
@@ -1364,7 +1414,6 @@ fn verify_ts03_bundle_inner(
         let zc_f = r.fp2_vec()?;
         let cos_eval = r.fp2()?;
         let sin_eval = r.fp2()?;
-        let rc_v = r.fp2_vec()?;
 
         let r_swp = tr.squeeze_fp2_vec(&[tag, b":swp"].concat(), tot_b);
         if swp_v.len() != 3 {
@@ -1421,16 +1470,6 @@ fn verify_ts03_bundle_inner(
         weight_claims.push(wgt_layout.to_global("cos_q14", &pt_cs, cos_eval)?);
         weight_claims.push(wgt_layout.to_global("sin_q14", &pt_cs, sin_eval)?);
         tr.absorb_fp2s(&[tag, b":cs_v"].concat(), &[cos_eval, sin_eval]);
-
-        let r_rc = tr.squeeze_fp2_vec(&[tag, b":rc"].concat(), tot_b);
-        if rc_v.len() != 2 || rc_v[0].add(rc_v[1]) != Fp2(16383, 0) {
-            return Err(format!("{}: rope rem complement mismatch", pfx));
-        }
-        for (nm, v) in [("rem", rc_v[0]), ("rem_c", rc_v[1])] {
-            let (pi2, _) = u16_inner.to_global(&format!("{}:{}", pfx, nm), &r_rc, v)?;
-            main_claims.push(main_layout.to_global("U16_POOL", &pi2, v)?);
-        }
-        tr.absorb_fp2s(&[tag, b":rc_v"].concat(), &rc_v);
         Ok(())
     };
 
@@ -1450,14 +1489,16 @@ fn verify_ts03_bundle_inner(
         {
             let atag = format!("L{}:attn", l);
             let atag_b = atag.as_bytes();
-            verify_aq(&mut r, &mut tr, &mut main_claims, &format!("L{}:qaq", l), &format!("L{}:q_rope:rot", l), s * h, hd)?;
-            verify_aq(&mut r, &mut tr, &mut main_claims, &format!("L{}:kaq", l), &format!("L{}:k_rope:rot", l), s * h_kv, hd)?;
+            verify_aq(&mut r, &mut tr, &mut main_claims, &format!("L{}:qaq", l), &format!("L{}:q_rope:rot", l), s, h, hd)?;
+            verify_aq(&mut r, &mut tr, &mut main_claims, &format!("L{}:kaq", l), &format!("L{}:k_rope:rot", l), s, h_kv, hd)?;
 
             let qk_sum = r.fp2()?;
             let qk_polys = r.polys()?;
             let qk_fins = r.fp2_vec()?;
+            let qk_q_heads = r.fp2_vec()?;
             let sc1_polys = r.polys()?;
             let sc1_fins = r.fp2_vec()?;
+            let sc1_kst_kv = r.fp2_vec()?;
             let sc2_v = r.fp2_vec()?;
             let cm_polys = r.polys()?;
             let cm_fins = r.fp2_vec()?;
@@ -1469,6 +1510,7 @@ fn verify_ts03_bundle_inner(
             let pv_sum = r.fp2()?;
             let pv_polys = r.polys()?;
             let pv_fins = r.fp2_vec()?;
+            let pv_p_heads = r.fp2_vec()?;
             let div_zc_p = r.polys()?;
             let div_zc_f = r.fp2_vec()?;
             let sgn_a_p = r.polys()?;
@@ -1478,28 +1520,43 @@ fn verify_ts03_bundle_inner(
             let r_sk = tr.squeeze_fp2_vec(&[atag_b, b":qk:sk"].concat(), s_bits);
             let r_sq = tr.squeeze_fp2_vec(&[atag_b, b":qk:sq"].concat(), s_bits);
             let r_h = tr.squeeze_fp2_vec(&[atag_b, b":qk:h"].concat(), h_bits);
-            if qk_fins.len() != 3 {
-                return Err(format!("L{}: qk_fins len != 3", l));
+            if qk_fins.len() != 2 {
+                return Err(format!("L{}: qk_fins len != 2", l));
             }
-            let (r_qkd, exp_qk) = verify_general_sumcheck(qk_sum, &qk_polys, &qk_fins, 3, hd_bits + h_bits, &mut tr, &[atag_b, b":qk"].concat())?;
+            let (r_qkd, exp_qk) = verify_general_sumcheck(qk_sum, &qk_polys, &qk_fins, 2, hd_bits + hkv_bits, &mut tr, &[atag_b, b":qk"].concat())?;
+            if qk_fins[0].mul(qk_fins[1]) != exp_qk {
+                return Err(format!("L{}: qk sumcheck product mismatch", l));
+            }
             let r_d_qk = &r_qkd[..hd_bits];
-            let r_h_qk = &r_qkd[hd_bits..];
-            let ver_eq_h = eval_eq_point(&r_h, r_h_qk);
-            if qk_fins[0] != ver_eq_h || ver_eq_h.mul(qk_fins[1].mul(qk_fins[2])) != exp_qk {
-                return Err(format!("L{}: qk sumcheck mismatch", l));
-            }
+            let r_kvh_qk = &r_qkd[hd_bits..];
             let mut pt_qk = r_sk.clone();
             pt_qk.extend_from_slice(&r_sq);
             pt_qk.extend_from_slice(&r_h);
             add_main!(&format!("L{}:qk_i32", l), &pt_qk, qk_sum);
-            let mut pt_q = r_d_qk.to_vec();
-            pt_q.extend_from_slice(r_h_qk);
-            pt_q.extend_from_slice(&r_sq);
-            add_main!(&format!("L{}:qaq:x_i8", l), &pt_q, qk_fins[1]);
             let mut pt_k = r_d_qk.to_vec();
-            pt_k.extend_from_slice(&r_h_qk[gqa_bits..]);
+            pt_k.extend_from_slice(r_kvh_qk);
             pt_k.extend_from_slice(&r_sk);
-            add_main!(&format!("L{}:kaq:x_i8", l), &pt_k, qk_fins[2]);
+            add_main!(&format!("L{}:kaq:x_i8", l), &pt_k, qk_fins[1]);
+
+            if qk_q_heads.len() != h {
+                return Err(format!("L{}: qk_q_heads len != H", l));
+            }
+            let eq_h_v = eq_table(&r_h, Some(h));
+            let eq_kvh_v = eq_table(r_kvh_qk, Some(h_kv));
+            let mut acc_qgrp = Fp2::ZERO;
+            for hh in 0..h {
+                let kvh = hh / gqa;
+                let w_h = eq_h_v[hh].mul(eq_kvh_v[kvh]);
+                acc_qgrp = acc_qgrp.add(w_h.mul(qk_q_heads[hh]));
+                let mut pt_qh = r_d_qk.to_vec();
+                pt_qh.extend(bool_pt(hh, h_bits));
+                pt_qh.extend_from_slice(&r_sq);
+                add_main!(&format!("L{}:qaq:x_i8", l), &pt_qh, qk_q_heads[hh]);
+            }
+            if acc_qgrp != qk_fins[0] {
+                return Err(format!("L{}: qk grouped Q head binding mismatch", l));
+            }
+            tr.absorb_fp2s(&[atag_b, b":qk:qh"].concat(), &qk_q_heads);
 
             let tot_hss = h_bits + 2 * s_bits;
             let rz_s1 = tr.squeeze_fp2_vec(&[atag_b, b":sc1:rz"].concat(), tot_hss);
@@ -1525,23 +1582,37 @@ fn verify_ts03_bundle_inner(
             let mut pt_qst = r_s1_h.to_vec();
             pt_qst.extend_from_slice(r_s1_sq);
             add_main!(&format!("L{}:qaq:step", l), &pt_qst, sc1_fins[4]);
-            let mut pt_kst = r_s1_h[gqa_bits..].to_vec();
-            pt_kst.extend_from_slice(r_s1_sk);
-            add_main!(&format!("L{}:kaq:step", l), &pt_kst, sc1_fins[5]);
+
+            if sc1_kst_kv.len() != h_kv {
+                return Err(format!("L{}: sc1_kst_kv len != H_kv", l));
+            }
+            let eq_s1_h = eq_table(r_s1_h, Some(h));
+            let mut acc_kst = Fp2::ZERO;
+            for kvh in 0..h_kv {
+                let mut w_grp = Fp2::ZERO;
+                for g in 0..gqa {
+                    w_grp = w_grp.add(eq_s1_h[kvh * gqa + g]);
+                }
+                acc_kst = acc_kst.add(w_grp.mul(sc1_kst_kv[kvh]));
+                let mut pt_kvh = bool_pt(kvh, hkv_bits);
+                pt_kvh.extend_from_slice(r_s1_sk);
+                add_main!(&format!("L{}:kaq:step", l), &pt_kvh, sc1_kst_kv[kvh]);
+            }
+            if acc_kst != sc1_fins[5] {
+                return Err(format!("L{}: sc1 GQA k_step binding mismatch", l));
+            }
+            tr.absorb_fp2s(&[atag_b, b":sc1:kvh"].concat(), &sc1_kst_kv);
 
             let r_sc2 = tr.squeeze_fp2_vec(&[atag_b, b":sc2"].concat(), tot_hss);
-            if sc2_v.len() != 10 {
-                return Err(format!("L{}: sc2_v len != 10", l));
+            if sc2_v.len() != 7 {
+                return Err(format!("L{}: sc2_v len != 7", l));
             }
-            let [v_t1, v_sc, v_rsc, v_rscc, v_tlo, v_thi, v_thic, v_slo, v_shi, v_shic]: [Fp2; 10] =
+            let [v_t1, v_sc, v_rsc, v_tlo, v_thi, v_slo, v_shi]: [Fp2; 7] =
                 sc2_v.as_slice().try_into().unwrap();
-            if v_rsc.add(v_rscc) != Fp2(16383, 0) {
-                return Err(format!("L{}: rem_sc complement mismatch", l));
-            }
-            if v_thi.add(v_thic) != Fp2(32767, 0) || v_t1.add(Fp2(1u64 << 30, 0)) != v_tlo.add(v_thi.mul(Fp2(65536, 0))) {
+            if v_t1.add(Fp2(1u64 << 30, 0)) != v_tlo.add(v_thi.mul(Fp2(65536, 0))) {
                 return Err(format!("L{}: t1 range mismatch", l));
             }
-            if v_shi.add(v_shic) != Fp2(32767, 0) || v_sc.add(Fp2(1u64 << 30, 0)) != v_slo.add(v_shi.mul(Fp2(65536, 0))) {
+            if v_sc.add(Fp2(1u64 << 30, 0)) != v_slo.add(v_shi.mul(Fp2(65536, 0))) {
                 return Err(format!("L{}: score range mismatch", l));
             }
             if v_sc.mul(Fp2(16384, 0)).add(v_rsc) != v_t1.mul(Fp2(inv_sqrt_hd_q14, 0)) {
@@ -1550,18 +1621,20 @@ fn verify_ts03_bundle_inner(
             add_main!(&format!("L{}:t1", l), &r_sc2, v_t1);
             add_main!(&format!("L{}:score", l), &r_sc2, v_sc);
             for (nm, v) in [
-                ("rem_sc", v_rsc), ("rem_sc_c", v_rscc),
-                ("t1_lo", v_tlo), ("t1_hi", v_thi), ("t1_hi_c", v_thic),
-                ("sc_lo", v_slo), ("sc_hi", v_shi), ("sc_hi_c", v_shic),
+                ("rem_sc", v_rsc),
+                ("t1_lo", v_tlo), ("t1_hi", v_thi),
+                ("sc_lo", v_slo), ("sc_hi", v_shi),
             ] {
                 add_u16!(&format!("L{}:{}", l, nm), &r_sc2, v);
             }
             tr.absorb_fp2s(&[atag_b, b":sc2_v"].concat(), &sc2_v);
 
             let rz_cm = tr.squeeze_fp2_vec(&[atag_b, b":cm:rz"].concat(), tot_hss);
-            let beta_cm = tr.squeeze_fp2(&[atag_b, b":cm:beta"].concat());
-            if cm_fins.len() != 7 {
-                return Err(format!("L{}: cm_fins len != 7", l));
+            let b1 = tr.squeeze_fp2(&[atag_b, b":cm:beta"].concat());
+            let b2 = b1.mul(b1);
+            let b3 = b2.mul(b1);
+            if cm_fins.len() != 10 {
+                return Err(format!("L{}: cm_fins len != 10", l));
             }
             let (r_cm, exp_cm) = verify_general_sumcheck(Fp2::ZERO, &cm_polys, &cm_fins, 3, tot_hss, &mut tr, &[atag_b, b":cm"].concat())?;
             let ver_eq_cm = eval_eq_point(&rz_cm, &r_cm);
@@ -1569,16 +1642,23 @@ fn verify_ts03_bundle_inner(
             if cm_fins[0] != ver_eq_cm || cm_fins[1] != ver_mask {
                 return Err(format!("L{}: causal mask opening mismatch", l));
             }
-            let e1 = ver_mask.mul(cm_fins[2].sub(cm_fins[3])).sub(cm_fins[4]);
-            let e2 = ver_mask.mul(cm_fins[5]).sub(cm_fins[6]);
-            if ver_eq_cm.mul(e1.add(beta_cm.mul(e2))) != exp_cm {
-                return Err(format!("L{}: causal softmax identity mismatch", l));
+            let ov = cm_fins[6].add(cm_fins[7].mul(Fp2(65536, 0)));
+            let e1 = ver_mask.mul(cm_fins[2].sub(cm_fins[3])).sub(cm_fins[4].add(ov));
+            let e2 = ver_mask.mul(cm_fins[8]).sub(cm_fins[9]);
+            let e3 = cm_fins[5].mul(Fp2(65535, 0).sub(cm_fins[4]));
+            let e4 = Fp2::ONE.sub(cm_fins[5]).mul(ov);
+            let comb_cm = e1.add(b1.mul(e2)).add(b2.mul(e3)).add(b3.mul(e4));
+            if ver_eq_cm.mul(comb_cm) != exp_cm {
+                return Err(format!("L{}: causal softmax clamp identity mismatch", l));
             }
             add_main!(&format!("L{}:max_s", l), &r_cm[s_bits..], cm_fins[2]);
             add_main!(&format!("L{}:score", l), &r_cm, cm_fins[3]);
             add_u16!(&format!("L{}:exp_diff", l), &r_cm, cm_fins[4]);
-            add_main!(&format!("L{}:exp_w_raw", l), &r_cm, cm_fins[5]);
-            add_main!(&format!("L{}:exp_w", l), &r_cm, cm_fins[6]);
+            add_u16!(&format!("L{}:ed_clamped", l), &r_cm, cm_fins[5]);
+            add_u16!(&format!("L{}:ed_ov_lo", l), &r_cm, cm_fins[6]);
+            add_u16!(&format!("L{}:ed_ov_hi", l), &r_cm, cm_fins[7]);
+            add_main!(&format!("L{}:exp_w_raw", l), &r_cm, cm_fins[8]);
+            add_main!(&format!("L{}:exp_w", l), &r_cm, cm_fins[9]);
 
             if k_am_list.len() != h * s || ms_list.len() != h * s {
                 return Err(format!("L{}: invalid k_am/ms_l lengths", l));
@@ -1613,9 +1693,10 @@ fn verify_ts03_bundle_inner(
             if v_ew_den != exp_den {
                 return Err(format!("L{}: denom sumcheck mismatch", l));
             }
+            let den_pad = Fp2::ONE.sub(eval_lt_const(&r_dh, h).mul(eval_lt_const(&r_dsq, s)));
             let mut pt_den = r_dsq.clone();
             pt_den.extend_from_slice(&r_dh);
-            add_main!(&format!("L{}:denom", l), &pt_den, den_sum);
+            add_main!(&format!("L{}:denom", l), &pt_den, den_sum.add(den_pad));
             let mut pt_ew = r_dsk;
             pt_ew.extend_from_slice(&r_dsq);
             pt_ew.extend_from_slice(&r_dh);
@@ -1624,28 +1705,43 @@ fn verify_ts03_bundle_inner(
             let r_vd = tr.squeeze_fp2_vec(&[atag_b, b":pv:d"].concat(), hd_bits);
             let r_vsq = tr.squeeze_fp2_vec(&[atag_b, b":pv:sq"].concat(), s_bits);
             let r_vh = tr.squeeze_fp2_vec(&[atag_b, b":pv:h"].concat(), h_bits);
-            if pv_fins.len() != 3 {
-                return Err(format!("L{}: pv_fins len != 3", l));
+            if pv_fins.len() != 2 {
+                return Err(format!("L{}: pv_fins len != 2", l));
             }
-            let (r_pv, exp_pv) = verify_general_sumcheck(pv_sum, &pv_polys, &pv_fins, 3, s_bits + h_bits, &mut tr, &[atag_b, b":pv"].concat())?;
+            let (r_pv, exp_pv) = verify_general_sumcheck(pv_sum, &pv_polys, &pv_fins, 2, s_bits + hkv_bits, &mut tr, &[atag_b, b":pv"].concat())?;
+            if pv_fins[0].mul(pv_fins[1]) != exp_pv {
+                return Err(format!("L{}: pv sumcheck product mismatch", l));
+            }
             let r_pv_sk = &r_pv[..s_bits];
-            let r_pv_h = &r_pv[s_bits..];
-            let ver_eq_vh = eval_eq_point(&r_vh, r_pv_h);
-            if pv_fins[0] != ver_eq_vh || ver_eq_vh.mul(pv_fins[1].mul(pv_fins[2])) != exp_pv {
-                return Err(format!("L{}: pv sumcheck mismatch", l));
-            }
+            let r_pv_kvh = &r_pv[s_bits..];
             let mut pt_acc = r_vd.clone();
             pt_acc.extend_from_slice(&r_vsq);
             pt_acc.extend_from_slice(&r_vh);
             add_main!(&format!("L{}:acc_v", l), &pt_acc, pv_sum);
-            let mut pt_ew2 = r_pv_sk.to_vec();
-            pt_ew2.extend_from_slice(&r_vsq);
-            pt_ew2.extend_from_slice(r_pv_h);
-            add_main!(&format!("L{}:exp_w", l), &pt_ew2, pv_fins[1]);
             let mut pt_v = r_vd;
-            pt_v.extend_from_slice(&r_pv_h[gqa_bits..]);
+            pt_v.extend_from_slice(r_pv_kvh);
             pt_v.extend_from_slice(r_pv_sk);
-            add_main!(&format!("L{}:v_proj:y_q14", l), &pt_v, pv_fins[2]);
+            add_main!(&format!("L{}:v_proj:y_q14", l), &pt_v, pv_fins[1]);
+
+            if pv_p_heads.len() != h {
+                return Err(format!("L{}: pv_p_heads len != H", l));
+            }
+            let eq_vh_v = eq_table(&r_vh, Some(h));
+            let eq_pvkvh_v = eq_table(r_pv_kvh, Some(h_kv));
+            let mut acc_pgrp = Fp2::ZERO;
+            for hh in 0..h {
+                let kvh = hh / gqa;
+                let w_h = eq_vh_v[hh].mul(eq_pvkvh_v[kvh]);
+                acc_pgrp = acc_pgrp.add(w_h.mul(pv_p_heads[hh]));
+                let mut pt_ph = r_pv_sk.to_vec();
+                pt_ph.extend_from_slice(&r_vsq);
+                pt_ph.extend(bool_pt(hh, h_bits));
+                add_main!(&format!("L{}:exp_w", l), &pt_ph, pv_p_heads[hh]);
+            }
+            if acc_pgrp != pv_fins[0] {
+                return Err(format!("L{}: pv grouped P head binding mismatch", l));
+            }
+            tr.absorb_fp2s(&[atag_b, b":pv:ph"].concat(), &pv_p_heads);
 
             let (r_div, f_div) = verify_deg3_bilin_zerocheck(&div_zc_p, &div_zc_f, hd_bits + s_bits + h_bits, 1, 0, &mut tr, &[atag_b, b":div"].concat())?;
             let r_dv_d = &r_div[..hd_bits];
@@ -1668,12 +1764,12 @@ fn verify_ts03_bundle_inner(
             add_main!(&format!("L{}:abs_acc", l), &r_sga, f_sga[4]);
 
             let r_rb = tr.squeeze_fp2_vec(&[atag_b, b":rb"].concat(), hd_bits + s_bits + h_bits);
-            if rb_vals.len() != 13 {
-                return Err(format!("L{}: rb_vals len != 13", l));
+            if rb_vals.len() != 12 {
+                return Err(format!("L{}: rb_vals len != 12", l));
             }
-            let [v_den, v_ra, v_sgna, v_absa, v_sna, v_snac, v_aal, v_aam, v_aah, v_rph, v_rpl, v_rmh, v_rml]: [Fp2; 13] =
+            let [v_den, v_ra, v_sgna, v_absa, v_sna, v_aal, v_aam, v_aah, v_rph, v_rpl, v_rmh, v_rml]: [Fp2; 12] =
                 rb_vals.as_slice().try_into().unwrap();
-            if v_sna.add(v_snac) != Fp2::ONE || v_sgna.add(v_sna.add(v_sna)) != Fp2::ONE {
+            if v_sgna.add(v_sna.add(v_sna)) != Fp2::ONE {
                 return Err(format!("L{}: sgn_a link mismatch", l));
             }
             if v_absa != v_aal.add(v_aam.mul(Fp2(65536, 0))).add(v_aah.mul(Fp2(1u64 << 32, 0))) {
@@ -1690,7 +1786,7 @@ fn verify_ts03_bundle_inner(
             add_main!(&format!("L{}:sgn_a", l), &r_rb, v_sgna);
             add_main!(&format!("L{}:abs_acc", l), &r_rb, v_absa);
             for (nm, v) in [
-                ("s_neg_a", v_sna), ("s_neg_a_c", v_snac),
+                ("s_neg_a", v_sna),
                 ("aa_lo", v_aal), ("aa_mid", v_aam), ("aa_hi", v_aah),
                 ("ra_p_hi", v_rph), ("ra_p_lo", v_rpl),
                 ("ra_m_hi", v_rmh), ("ra_m_lo", v_rml),
@@ -1719,18 +1815,17 @@ fn verify_ts03_bundle_inner(
         let gl_vals = r.fp2_vec()?;
         let sw_p = r.polys()?;
         let sw_f = r.fp2_vec()?;
-        let swc_vals = r.fp2_vec()?;
 
         let r_gl = tr.squeeze_fp2_vec(&[ltag_b, b":glink"].concat(), dffn_bits + s_bits);
-        if gl_vals.len() != 4 {
-            return Err(format!("L{}: gl_vals len != 4", l));
+        if gl_vals.len() != 3 {
+            return Err(format!("L{}: gl_vals len != 3", l));
         }
-        let [v_gt, v_si, v_rg, v_rgc]: [Fp2; 4] = gl_vals.as_slice().try_into().unwrap();
-        if v_rg.add(v_rgc) != Fp2(31, 0) || v_si.sub(Fp2(32768, 0)).mul(Fp2(32, 0)).add(v_rg) != v_gt {
+        let [v_gt, v_si, v_rg]: [Fp2; 3] = gl_vals.as_slice().try_into().unwrap();
+        if v_si.sub(Fp2(32768, 0)).mul(Fp2(32, 0)).add(v_rg) != v_gt {
             return Err(format!("L{}: silu_idx gate link mismatch", l));
         }
         add_main!(&format!("L{}:gate_proj:y_q14", l), &r_gl, v_gt);
-        for (nm, v) in [("silu_idx", v_si), ("r_g", v_rg), ("r_g_c", v_rgc)] {
+        for (nm, v) in [("silu_idx", v_si), ("r_g", v_rg)] {
             add_u16!(&format!("L{}:{}", l, nm), &r_gl, v);
         }
         tr.absorb_fp2s(&[ltag_b, b":glink_v"].concat(), &gl_vals);
@@ -1740,14 +1835,6 @@ fn verify_ts03_bundle_inner(
         add_main!(&format!("L{}:up_proj:y_q14", l), &r_sw, f_sw[2]);
         add_main!(&format!("L{}:swiglu_q14", l), &r_sw, f_sw[3]);
         add_u16!(&format!("L{}:rem_sw", l), &r_sw, f_sw[4]);
-
-        let r_swc = tr.squeeze_fp2_vec(&[ltag_b, b":swc"].concat(), dffn_bits + s_bits);
-        if swc_vals.len() != 2 || swc_vals[0].add(swc_vals[1]) != Fp2(511, 0) {
-            return Err(format!("L{}: rem_sw complement mismatch", l));
-        }
-        add_u16!(&format!("L{}:rem_sw", l), &r_swc, swc_vals[0]);
-        add_u16!(&format!("L{}:rem_sw_c", l), &r_swc, swc_vals[1]);
-        tr.absorb_fp2s(&[ltag_b, b":swc_v"].concat(), &swc_vals);
 
         verify_lin(&mut r, &mut tr, &mut main_claims, &mut weight_claims, &format!("L{}:down_proj", l), d, d_ffn, ((bias_mask >> 6) & 1) != 0, &format!("L{}:swiglu_q14", l), None)?;
 
@@ -1773,19 +1860,17 @@ fn verify_ts03_bundle_inner(
     }
 
     let v_am_hi = r.fp2()?;
-    let v_am_hic = r.fp2()?;
     let v_am_lo = r.fp2()?;
     let am_rows = r.fp2_vec()?;
 
     let r_am_v = tr.squeeze_fp2_vec(b"am:v", v_bits);
     let r_am_g = tr.squeeze_fp2_vec(b"am:g", sg_bits);
-    if am_rows.len() != sg || v_am_hi.add(v_am_hic) != Fp2(16383, 0) {
-        return Err("argmax bounds mismatch".into());
+    if am_rows.len() != sg {
+        return Err("argmax rows len mismatch".into());
     }
     let mut pt_am = r_am_v.clone();
     pt_am.extend_from_slice(&r_am_g);
     add_u16!("am_hi", &pt_am, v_am_hi);
-    add_u16!("am_hi_c", &pt_am, v_am_hic);
     add_u16!("am_lo", &pt_am, v_am_lo);
 
     let eq_g = eq_table(&r_am_g, Some(sg));
@@ -1802,7 +1887,7 @@ fn verify_ts03_bundle_inner(
     if exp_gap != v_am_hi.mul(Fp2(65536, 0)).add(v_am_lo) {
         return Err("argmax gap identity mismatch".into());
     }
-    let mut am_abs = vec![v_am_hi, v_am_hic, v_am_lo];
+    let mut am_abs = vec![v_am_hi, v_am_lo];
     am_abs.extend_from_slice(&am_rows);
     tr.absorb_fp2s(b"am:vals", &am_abs);
 
@@ -1857,16 +1942,23 @@ fn verify_ts03_bundle_inner(
     }
     tr.absorb_fp2s(b"exp_link_v", &e_links);
 
-    // 7. Verify ALL 3 Sound 2-Phase LogUp-PIOPs
-    let (mc1, ic1) = verify_logup_piop(&mut r, u16_inner.log_total, &luts.id_u16, None, alpha_u16, beta_u16, &mut tr, b"lu:u16")?;
+    // 7. Verify ALL 4 GKR-LogUp Rational Sum Proofs (u16, virtual u16_c, silu, exp — ZERO W_inv!)
+    let mc1 = verify_gkr_logup(&mut r, u16_inner.log_total, &luts.id_u16, None, alpha_u16, beta_u16, &mut tr, b"gkr:u16")?;
     for (nm, pt, v) in mc1 {
         add_main!(if nm == "qk" { "U16_POOL" } else { "m_u16" }, &pt, v);
     }
-    for (nm, pt, v) in ic1 {
-        inv_claims.push(inv_layout.to_global(if nm == "hw" { "hw_u16" } else { "ht_u16" }, &pt, v)?);
+
+    let mc1c = verify_gkr_logup(&mut r, u16_inner.log_total, &luts.id_u16, None, alpha_u16c, beta_u16c, &mut tr, b"gkr:u16c")?;
+    for (nm, pt, v) in mc1c {
+        if nm == "qk" {
+            let b_eval = u16_inner.eval_bounds_mle(&u16_bounds, &pt);
+            add_main!("U16_POOL", &pt, b_eval.sub(v));
+        } else {
+            add_main!("m_u16_c", &pt, v);
+        }
     }
 
-    let (mc2, ic2) = verify_logup_piop(&mut r, silu_q_len.trailing_zeros() as usize, &luts.id_u16, Some(&luts.silu_q9), alpha_silu, beta_silu, &mut tr, b"lu:silu")?;
+    let mc2 = verify_gkr_logup(&mut r, silu_q_len.trailing_zeros() as usize, &luts.id_u16, Some(&luts.silu_q9), alpha_silu, beta_silu, &mut tr, b"gkr:silu")?;
     for (nm, pt, v) in mc2 {
         let target = match nm {
             "qk" => "silu_q_idx",
@@ -1875,11 +1967,8 @@ fn verify_ts03_bundle_inner(
         };
         add_main!(target, &pt, v);
     }
-    for (nm, pt, v) in ic2 {
-        inv_claims.push(inv_layout.to_global(if nm == "hw" { "hw_silu" } else { "ht_silu" }, &pt, v)?);
-    }
 
-    let (mc3, ic3) = verify_logup_piop(&mut r, exp_q_len.trailing_zeros() as usize, &luts.id_u16, Some(&luts.exp_q14), alpha_exp, beta_exp, &mut tr, b"lu:exp")?;
+    let mc3 = verify_gkr_logup(&mut r, exp_q_len.trailing_zeros() as usize, &luts.id_u16, Some(&luts.exp_q14), alpha_exp, beta_exp, &mut tr, b"gkr:exp")?;
     for (nm, pt, v) in mc3 {
         let target = match nm {
             "qk" => "exp_q_idx",
@@ -1888,13 +1977,9 @@ fn verify_ts03_bundle_inner(
         };
         add_main!(target, &pt, v);
     }
-    for (nm, pt, v) in ic3 {
-        inv_claims.push(inv_layout.to_global(if nm == "hw" { "hw_exp" } else { "ht_exp" }, &pt, v)?);
-    }
 
-    // 8. Parse and Verify ALL THREE BaseFold Polylog PCS Openings!
+    // 8. Parse and Verify BOTH BaseFold Polylog PCS Openings (witness + pre-committed weights)!
     let op_main = r.basefold_opening()?;
-    let op_inv = r.basefold_opening()?;
     let op_wgt = r.basefold_opening()?;
     if r.rem() != 0 {
         return Err(format!("trailing {} bytes in TS03B bundle", r.rem()));
@@ -1902,8 +1987,6 @@ fn verify_ts03_bundle_inner(
 
     basefold_batch_verify(&root_main, &main_claims, &op_main, &mut tr, b"bf:main", main_layout.log_total)
         .map_err(|e| format!("bf_main:{}", e))?;
-    basefold_batch_verify(&root_inv, &inv_claims, &op_inv, &mut tr, b"bf:inv", inv_layout.log_total)
-        .map_err(|e| format!("bf_inv:{}", e))?;
     basefold_batch_verify(&weight_root, &weight_claims, &op_wgt, &mut tr, b"bf:wgt", wgt_layout.log_total)
         .map_err(|e| format!("bf_wgt:{}", e))?;
 
@@ -1914,7 +1997,7 @@ fn verify_ts03_bundle_inner(
         weight_root: wroot_hex,
         bundled_weight_bytes: 0,
         main_claims_verified: main_claims.len(),
-        inv_claims_verified: inv_claims.len(),
+        inv_claims_verified: 0,
         weight_claims_verified: weight_claims.len(),
         prompt_len,
         seq_tokens,
@@ -1937,8 +2020,8 @@ mod tests {
         let r = verify_ts03_bundle_with_digest(&bytes, Some(expected_digest));
         assert!(r.accepted, "Honest TS03B failed: {:?}", r.failed_check);
         assert_eq!(r.bundled_weight_bytes, 0);
-        assert_eq!(r.main_claims_verified, 1043);
-        assert_eq!(r.inv_claims_verified, 12);
+        assert_eq!(r.main_claims_verified, 939);
+        assert_eq!(r.inv_claims_verified, 0);
         assert_eq!(r.weight_claims_verified, 53);
 
         // Wrong pinned digest must reject

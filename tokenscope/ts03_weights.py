@@ -168,6 +168,7 @@ class PublicWeightCommitment:
         model,
         blowup: int = BASEFOLD_BLOWUP,
         fold_log: int = BASEFOLD_FOLD_LOG,
+        use_cuda: bool = False,
     ):
         self.arch = extract_ts03_arch(model)
         self.layout = build_ts03_weight_layout(self.arch)
@@ -219,7 +220,12 @@ class PublicWeightCommitment:
         _put("lm_head:w", _pad_mat_m61(model.lm_head_w, V_p, D_p))
         _put("lm_head:mw", _pad_vec_m61(model.lm_head_mw, V_p))
 
-        self.comm = BaseFoldCommitment(buf, blowup=blowup, fold_log=fold_log)
+        if use_cuda:
+            from tokenscope.ts03_cuda_pcs import CudaBaseFoldCommitment
+            self.comm = CudaBaseFoldCommitment(buf, blowup=blowup, fold_log=fold_log)
+        else:
+            self.comm = BaseFoldCommitment(buf, blowup=blowup, fold_log=fold_log)
+        self.use_cuda = use_cuda
         self.weight_root = self.comm.root
         self.model_weight_digest = compute_ts03_weight_digest(self.arch, self.weight_root)
 
