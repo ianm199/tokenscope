@@ -7,7 +7,7 @@
 //!   - Deduplicated bottom-up SHA-256 coset Merkle multi-proof verification
 
 use crate::fp2::{
-    dot_fp2, eq_table, eval_eq_point, ntt_in_place, primitive_root_of_unity, Fp2, Ts02Transcript,
+    dot_fp2, eval_eq_point, ntt_in_place, primitive_root_of_unity_u64, Fp2, Ts02Transcript,
 };
 use crate::m61::P;
 use crate::sha256::Sha256;
@@ -80,9 +80,9 @@ fn bf_hash_node(left: &[u8; 32], right: &[u8; 32]) -> [u8; 32] {
 
 fn verify_coset_merkle_multi(
     root: &[u8; 32],
-    n_leaves: usize,
+    n_leaves: u64,
     k: usize,
-    uniq_indices: &[usize],
+    uniq_indices: &[u64],
     cosets: &[Vec<Fp2>],
     aux_hashes: &[[u8; 32]],
 ) -> Result<(), String> {
@@ -94,7 +94,7 @@ fn verify_coset_merkle_multi(
     }
     let depth = n_leaves.trailing_zeros() as usize;
 
-    let mut cur_pairs: Vec<(usize, [u8; 32])> = Vec::with_capacity(uniq_indices.len());
+    let mut cur_pairs: Vec<(u64, [u8; 32])> = Vec::with_capacity(uniq_indices.len());
     for (&idx, coset) in uniq_indices.iter().zip(cosets.iter()) {
         if idx >= n_leaves {
             return Err("coset index out of bounds".into());
@@ -112,7 +112,7 @@ fn verify_coset_merkle_multi(
 
     let mut aux_ptr = 0usize;
     for _ in 0..depth {
-        let mut nxt_pairs: Vec<(usize, [u8; 32])> = Vec::with_capacity(cur_pairs.len());
+        let mut nxt_pairs: Vec<(u64, [u8; 32])> = Vec::with_capacity(cur_pairs.len());
         let mut i = 0usize;
         let n_cur = cur_pairs.len();
         while i < n_cur {
@@ -149,40 +149,38 @@ fn verify_coset_merkle_multi(
     Ok(())
 }
 
-fn basefold_fold_coset_scalar(
+fn basefold_fold_coset_scalar_fast(
     coset: &[Fp2],
-    coset_idx: usize,
-    cw_len: usize,
+    coset_idx: u64,
     alphas: &[Fp2],
+    omega_invs: &[Fp2],
+    stride_steps: &[Fp2],
 ) -> Result<Fp2, String> {
     let fold_k = alphas.len();
     let k = 1usize << fold_k;
-    if coset.len() != k {
+    if coset.len() != k || k > 16 {
         return Err("fold coset width mismatch".into());
     }
     let inv2 = Fp2((P + 1) >> 1, 0);
-    let mut cur: Vec<Fp2> = coset.to_vec();
-    let mut cur_m = cw_len;
-    let stride = cw_len >> fold_k;
+    let mut cur = [Fp2::ZERO; 16];
+    cur[..k].copy_from_slice(coset);
+    let mut cur_len = k;
 
-    for &alpha in alphas {
-        let half_k = cur.len() >> 1;
-        let omega_inv = primitive_root_of_unity(cur_m)
-            .inv()
-            .ok_or_else(|| "zero root of unity".to_string())?;
+    for r in 0..fold_k {
+        let alpha = alphas[r];
         let one_m_a = Fp2::ONE.sub(alpha);
-        let mut nxt = Vec::with_capacity(half_k);
+        let half_k = cur_len >> 1;
+        let mut w_inv = omega_invs[r].pow(coset_idx);
+        let w_step = stride_steps[r];
         for t in 0..half_k {
-            let pos = (coset_idx + t * stride) as u64;
-            let w_inv = omega_inv.pow(pos);
             let u = cur[t];
             let v = cur[t + half_k];
             let c_l = u.add(v).mul(inv2);
             let c_r = u.sub(v).mul(inv2).mul(w_inv);
-            nxt.push(one_m_a.mul(c_l).add(alpha.mul(c_r)));
+            cur[t] = one_m_a.mul(c_l).add(alpha.mul(c_r));
+            w_inv = w_inv.mul(w_step);
         }
-        cur = nxt;
-        cur_m >>= 1;
+        cur_len = half_k;
     }
     Ok(cur[0])
 }
@@ -325,15 +323,37 @@ pub fn basefold_batch_verify(
     // Final Sumcheck check: sum_{y in {0,1}^stop_log} final_coeffs[y] * g_final[y] == claimed
     let alpha_hi_lsb: Vec<Fp2> = alphas.iter().rev().copied().collect();
     let mut g_final = vec![Fp2::ZERO; fin_len];
+    let mut eq_lo_buf = vec![Fp2::ZERO; fin_len];
     for (&g_k, (r_k, _)) in gammas.iter().zip(claims.iter()) {
         let w_hi = eval_eq_point(&r_k[stop_log..], &alpha_hi_lsb);
         let w = g_k.mul(w_hi);
         if w == Fp2::ZERO {
             continue;
         }
-        let eq_lo = eq_table(&r_k[..stop_log], None);
-        for (dst, &e) in g_final.iter_mut().zip(eq_lo.iter()) {
-            *dst = dst.add(w.mul(e));
+        eq_lo_buf[0] = w;
+        let mut cur_len = 1usize;
+        for &bit_r in &r_k[..stop_log] {
+            if bit_r == Fp2::ZERO {
+                for i in 0..cur_len {
+                    eq_lo_buf[i + cur_len] = Fp2::ZERO;
+                }
+            } else if bit_r == Fp2::ONE {
+                for i in 0..cur_len {
+                    eq_lo_buf[i + cur_len] = eq_lo_buf[i];
+                    eq_lo_buf[i] = Fp2::ZERO;
+                }
+            } else {
+                let omr = Fp2::ONE.sub(bit_r);
+                for i in 0..cur_len {
+                    let v = eq_lo_buf[i];
+                    eq_lo_buf[i] = v.mul(omr);
+                    eq_lo_buf[i + cur_len] = v.mul(bit_r);
+                }
+            }
+            cur_len <<= 1;
+        }
+        for (dst, &e) in g_final.iter_mut().zip(eq_lo_buf.iter()) {
+            *dst = dst.add(e);
         }
     }
     if dot_fp2(&opening.final_coeffs, &g_final) != claimed {
@@ -366,20 +386,23 @@ pub fn basefold_batch_verify(
     }
 
     let k_coset = 1usize << fold_log;
-    let cw_len_0 = (1usize << log_n)
-        .checked_mul(blowup)
+    if log_n > 58 {
+        return Err("codeword length overflow".into());
+    }
+    let cw_len_0: u64 = (1u64 << log_n)
+        .checked_mul(blowup as u64)
         .ok_or_else(|| "codeword length overflow".to_string())?;
-    let n_leaves_0 = cw_len_0 / k_coset;
+    let n_leaves_0: u64 = cw_len_0 / (k_coset as u64);
 
     make_lbl(&mut lbl, b":q");
-    let q_init = tr.squeeze_indices(&lbl, BASEFOLD_NUM_QUERIES, n_leaves_0);
+    let q_init = tr.squeeze_indices_u64(&lbl, BASEFOLD_NUM_QUERIES, n_leaves_0);
 
     let mut cur_q = q_init.clone();
-    let mut layer_maps: Vec<(usize, usize, HashMap<usize, &[Fp2]>)> = Vec::with_capacity(n_layers);
+    let mut layer_maps: Vec<(u64, u64, HashMap<u64, &[Fp2]>)> = Vec::with_capacity(n_layers);
     let mut cur_cw_len = cw_len_0;
 
     for li in 0..n_layers {
-        let n_leaves = cur_cw_len / k_coset;
+        let n_leaves = cur_cw_len / (k_coset as u64);
         let mut uniq = cur_q.clone();
         uniq.sort_unstable();
         uniq.dedup();
@@ -394,33 +417,53 @@ pub fn basefold_batch_verify(
         )
         .map_err(|e| format!("layer {} merkle: {}", li, e))?;
 
-        let mut lmap: HashMap<usize, &[Fp2]> = HashMap::with_capacity(uniq.len());
+        let mut lmap: HashMap<u64, &[Fp2]> = HashMap::with_capacity(uniq.len());
         for (&idx, coset) in uniq.iter().zip(lo.cosets.iter()) {
             lmap.insert(idx, coset.as_slice());
         }
         layer_maps.push((cur_cw_len, n_leaves, lmap));
         cur_cw_len >>= fold_log;
         if li + 1 < n_layers {
-            let nxt_n_leaves = cur_cw_len / k_coset;
+            let nxt_n_leaves = cur_cw_len / (k_coset as u64);
             for q in cur_q.iter_mut() {
                 *q %= nxt_n_leaves;
             }
         }
     }
 
+    // Precompute per-layer inverse roots of unity and stride steps ONCE (instead of 128x per layer!)
+    let mut layer_twiddles: Vec<(Vec<Fp2>, Vec<Fp2>)> = Vec::with_capacity(n_layers);
+    for li in 0..n_layers {
+        let (cw_len_li, _, _) = layer_maps[li];
+        let stride = cw_len_li >> fold_log;
+        let mut o_invs = Vec::with_capacity(fold_log);
+        let mut s_steps = Vec::with_capacity(fold_log);
+        let mut cur_m = cw_len_li;
+        for _ in 0..fold_log {
+            let o_inv = primitive_root_of_unity_u64(cur_m)
+                .inv()
+                .ok_or_else(|| "zero root of unity".to_string())?;
+            o_invs.push(o_inv);
+            s_steps.push(o_inv.pow(stride));
+            cur_m >>= 1;
+        }
+        layer_twiddles.push((o_invs, s_steps));
+    }
+
     for &q0 in &q_init {
         let mut pos = q0;
         for li in 0..n_layers {
-            let (cw_len_li, _, ref lmap) = layer_maps[li];
+            let (_, _, ref lmap) = layer_maps[li];
             let coset = *lmap
                 .get(&pos)
                 .ok_or_else(|| format!("missing opened coset {} in layer {}", pos, li))?;
             let grp_alphas = &alphas[li * fold_log..(li + 1) * fold_log];
-            let folded = basefold_fold_coset_scalar(coset, pos, cw_len_li, grp_alphas)?;
+            let (ref o_invs, ref s_steps) = layer_twiddles[li];
+            let folded = basefold_fold_coset_scalar_fast(coset, pos, grp_alphas, o_invs, s_steps)?;
             if li + 1 < n_layers {
                 let (_, nxt_n_leaves, ref nxt_map) = layer_maps[li + 1];
                 let nxt_coset_idx = pos % nxt_n_leaves;
-                let nxt_slot = pos / nxt_n_leaves;
+                let nxt_slot = (pos / nxt_n_leaves) as usize;
                 let nxt_coset = *nxt_map
                     .get(&nxt_coset_idx)
                     .ok_or_else(|| format!("missing next coset {} in layer {}", nxt_coset_idx, li + 1))?;
@@ -429,7 +472,8 @@ pub fn basefold_batch_verify(
                 }
                 pos = nxt_coset_idx;
             } else {
-                if pos >= c_final.len() || folded != c_final[pos] {
+                let pos_u = pos as usize;
+                if pos_u >= c_final.len() || folded != c_final[pos_u] {
                     return Err(format!("final layer fold mismatch at query {}", q0));
                 }
             }

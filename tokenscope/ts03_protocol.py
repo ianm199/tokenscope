@@ -671,12 +671,27 @@ def prove_ts03_inference(
             cuda_basefold_batch_open,
             cuda_prove_gkr_logup,
         )
+        from tokenscope.ts03_cuda_sumcheck import (
+            cuda_prove_matmul_fp2,
+            cuda_prove_scale_bind_zerocheck_ts03,
+            cuda_prove_deg3_bilin_zerocheck,
+        )
+        _mm_fn = cuda_prove_matmul_fp2
+        _sb_fn = cuda_prove_scale_bind_zerocheck_ts03
+        _bilin_fn = lambda a, b, c, d, scale_c, const_bias, tr, tag: (
+            cuda_prove_deg3_bilin_zerocheck(a, b, c, d, scale_c, const_bias, tr, tag)
+            if int(a.shape[0]) >= 8192
+            else _prove_deg3_bilin_zerocheck(a, b, c, d, scale_c, const_bias, tr, tag)
+        )
         buf_main_m61 = np.zeros(main_layout.total_pow2, dtype=np.uint64)
         for nm, info in main_layout.slices.items():
             off = info["offset"]
             buf_main_m61[off : off + info["raw_len"]] = main_arrays[nm][:, 0]
         comm_main = CudaBaseFoldCommitment(buf_main_m61)
     else:
+        _mm_fn = prove_matmul_fp2
+        _sb_fn = _prove_scale_bind_zerocheck_ts03
+        _bilin_fn = _prove_deg3_bilin_zerocheck
         buf_main_fp2 = main_layout.pack(main_arrays)
         comm_main = BaseFoldCommitment(buf_main_fp2[:, 0].copy())
     t_comm = time.perf_counter()
@@ -791,7 +806,7 @@ def prove_ts03_inference(
         tr.absorb_fp2(tag + b":aq_v", aq_vals)
 
         st_1d = main_arrays[f"{prefix}:step"][:, 0].astype(np.int64)
-        aq_zc, r_aqz, fins_aq = _prove_deg3_bilin_zerocheck(
+        aq_zc, r_aqz, fins_aq = _bilin_fn(
             main_arrays[f"{prefix}:x_i8"], fp2_arr_from_i64(np.repeat(st_1d, C_p)),
             main_arrays[f"{prefix}:qrem"], main_arrays[input_name],
             scale_c=P - 1, const_bias=0, tr=tr, tag=tag + b":aqzc"
@@ -801,7 +816,7 @@ def prove_ts03_inference(
         _add_main(f"{prefix}:qrem", r_aqz, fins_aq[3])
         _add_main(input_name, r_aqz, fins_aq[4])
 
-        sgn_zc, r_sgz, fins_sg = _prove_deg3_bilin_zerocheck(
+        sgn_zc, r_sgz, fins_sg = _bilin_fn(
             main_arrays[f"{prefix}:sgn"], main_arrays[input_name],
             main_arrays[f"{prefix}:abs_h"], main_arrays[f"{prefix}:abs_h"],
             scale_c=0, const_bias=0, tr=tr, tag=tag + b":sgnzc"
@@ -832,7 +847,7 @@ def prove_ts03_inference(
         in_pfx = share_input_from or prefix
         tag = prefix.encode()
 
-        mm_p, y_cl, x_cl, (r_col, r_k, v_w) = prove_matmul_fp2(lin["x_i8"], W_i8, lin["y_i32"], tr, tag + b":mm")
+        mm_p, y_cl, x_cl, (r_col, r_k, v_w) = _mm_fn(lin["x_i8"], W_i8, lin["y_i32"], tr, tag + b":mm")
         _add_main(f"{prefix}:y_i32", y_cl[0], y_cl[1])
         _add_main(f"{in_pfx}:x_i8", x_cl[0], x_cl[1])
         _add_wgt(f"{prefix}:w", r_k + r_col, v_w)
@@ -842,7 +857,7 @@ def prove_ts03_inference(
         st = np.ones(S_p, dtype=np.int64); st[:S] = lin["step_x"].astype(np.int64)
         mw_p = _pad_vec_to_pow2(mw)
         b_p = _pad_vec_to_pow2(bias) if bias is not None else np.zeros(N_p, dtype=np.int64)
-        sb_p, r_pt, r_s, r_n, fins = _prove_scale_bind_zerocheck_ts03(
+        sb_p, r_pt, r_s, r_n, fins = _sb_fn(
             _pad_mat_to_pow2(lin["y_i32"]), _pad_mat_to_pow2(lin["y_q14"]),
             rh, rl, st, mw_p, b_p, S, S_p, N_p, tr, tag + b":sb"
         )
@@ -905,7 +920,7 @@ def prove_ts03_inference(
         tr.absorb_u64(tag + b":inv_i", [x % P for x in inv_rms_l])
 
         inv_2d = fp2_arr_from_i64(np.repeat(main_arrays[f"{prefix}:inv_rms"][:, 0].astype(np.int64), D_p))
-        zc1, r1, f1 = _prove_deg3_bilin_zerocheck(
+        zc1, r1, f1 = _bilin_fn(
             main_arrays[res_name], inv_2d, main_arrays[f"{prefix}:normed"], u16_arrays[f"{prefix}:rem_n"],
             scale_c=16384, const_bias=8192, tr=tr, tag=tag + b":rn"
         )
@@ -915,7 +930,7 @@ def prove_ts03_inference(
         _add_u16(f"{prefix}:rem_n", r1, f1[4])
 
         gam_2d = fp2_arr_from_i64(np.tile(_pad_vec_to_pow2(gamma_q14), S_p))
-        zc2, r2, f2 = _prove_deg3_bilin_zerocheck(
+        zc2, r2, f2 = _bilin_fn(
             main_arrays[f"{prefix}:normed"], gam_2d, main_arrays[f"{prefix}:out_q14"], u16_arrays[f"{prefix}:rem_g"],
             scale_c=16384, const_bias=8192, tr=tr, tag=tag + b":rg"
         )
@@ -1229,7 +1244,7 @@ def prove_ts03_inference(
 
         ao_hsd = main_arrays[f"L{l_idx}:attn_out"].reshape(S_p, H_p, hd_p, 2).transpose(1, 0, 2, 3).reshape(-1, 2)
         den_3d = np.repeat(main_arrays[f"L{l_idx}:denom"].reshape(H_p, S_p, 1, 2), hd_p, axis=2).reshape(-1, 2)
-        div_zc, r_div, f_div = _prove_deg3_bilin_zerocheck(
+        div_zc, r_div, f_div = _bilin_fn(
             ao_hsd, den_3d, main_arrays[f"L{l_idx}:acc_v"],
             fp2_arr_sub(np.zeros_like(main_arrays[f"L{l_idx}:r_attn"]), main_arrays[f"L{l_idx}:r_attn"]),
             scale_c=1, const_bias=0, tr=tr, tag=ltag + b":div"
@@ -1240,7 +1255,7 @@ def prove_ts03_inference(
         _add_main(f"L{l_idx}:acc_v", r_div, f_div[3])
         _add_main(f"L{l_idx}:r_attn", r_div, fp2_neg(f_div[4]))
 
-        sgn_a_zc, r_sga, f_sga = _prove_deg3_bilin_zerocheck(
+        sgn_a_zc, r_sga, f_sga = _bilin_fn(
             main_arrays[f"L{l_idx}:sgn_a"], main_arrays[f"L{l_idx}:acc_v"],
             main_arrays[f"L{l_idx}:abs_acc"], main_arrays[f"L{l_idx}:abs_acc"],
             scale_c=0, const_bias=0, tr=tr, tag=ltag + b":sgna"
@@ -1315,7 +1330,7 @@ def prove_ts03_inference(
         _add_u16(f"L{l}:r_g", r_gl, gl_vals[2])
         tr.absorb_fp2(ltag + b":glink_v", gl_vals)
 
-        sw_zc, r_sw, f_sw = _prove_deg3_bilin_zerocheck(
+        sw_zc, r_sw, f_sw = _bilin_fn(
             main_arrays[f"L{l}:silu_val"], main_arrays[f"L{l}:up_proj:y_q14"],
             main_arrays[f"L{l}:swiglu_q14"], u16_arrays[f"L{l}:rem_sw"],
             scale_c=512, const_bias=256, tr=tr, tag=ltag + b":swiglu"

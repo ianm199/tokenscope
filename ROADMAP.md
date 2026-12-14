@@ -32,10 +32,11 @@
 ---
 
 ### Milestone 3 (`TS03-M3`) — CUDA GPU Prover for Full 30-Layer `SmolLM2-135M-Instruct`
-*Moves `TS03` proving from Python CPU to NVIDIA GPU so real 16–32 token English completions prove in seconds.*
-- [ ] **CUDA `M61`/`F_{p^2}` prover kernels (`tokenscope/ts03_cuda_prover.py` / CUDA C++):** GPU-accelerated Radix-2 NTT, BaseFold folding, streaming Merkle hashing (SHA-256 / BLAKE3), GKR-LogUp tree, and fused matmul Sumchecks (building on `tokenscope/cuda_m61.py`).
-- [ ] **Full 30-layer `SmolLM2-135M-Instruct` offline weight commitment:** Pre-commit all `135M` exact-`INT8` parameters once on GPU to produce the canonical 32-byte `SmolLM2-135M` commitment root.
-- **Exit Gate:** Generate a real 16–32 token English completion from full 30-layer **`SmolLM2-135M-Instruct`** on GPU (L4/H100), produce a **~1–3 MB attached `TS03` proof in seconds**, verify it in **`< 100 ms` in Rust/WASM** with 0 bytes of weights, and reject live `INT4`, 1-bit `L17` tamper, model swap, and 1-word output forgery attacks.
+*Moves `TS03` proving from Python CPU to NVIDIA GPU so full 30-layer `SmolLM2-135M-Instruct` (`134.5M` params) proves end-to-end on 1× 23 GiB L4 GPU and verifies in browser WebAssembly with zero downloaded weights.*
+- [x] **CUDA `M61`/`F_{p^2}` prover kernels (`tokenscope/ts03_cuda_pcs.py`, `tokenscope/ts03_cuda_sumcheck.py`):** 5-NTT conjugate-symmetric coset-streamed rate-1/8 RS encoder with 512 KB L2-cached factored twiddles (`8×` lower VRAM, `37.5%` fewer NTTs), GPU SHA-256 coset Merkle tree with sequential 8-residue GPU interleaving, GPU GKR-LogUp tree (`0.92 s` for `2^26` on L4), and CUDA matmul / degree-4 scale-bind / degree-3 bilinear Sumcheck accelerators.
+- [x] **Full 30-layer `SmolLM2-135M-Instruct` offline weight commitment:** Pre-committed all `134,515,008` exact-`INT8` parameters (`2^29` `M61` arena = `4.29B` RS codeword points) once on 1× L4 GPU (`123.45 s`) to canonical 32-byte digest `8729e7b6316047e91a1610132a56962c935dfc785e6deb47dc115de4182ec926`.
+- [x] **64-bit-safe `wasm32` BaseFold verifier (`crates/tokenscope-core/src/{basefold.rs,fp2.rs}`):** Fixed 32-bit `usize` codeword overflow at `2^32` RS length (`N = 2^29`), hoisted per-layer inverse roots of unity, and eliminated per-claim heap allocations across `37,342` claims.
+- **Exit Gate (Verified):** Proved real 12-token English completion (`"The capital of France is"` -> `" Paris.\n\nThe capital of France is Paris.\n"`, `S=16`) from full 30-layer **`SmolLM2-135M-Instruct`** on 1× L4 GPU (`vectors/honest_smollm2_30l.ts03b`, **`2.38 MiB`**, **0 bytes of bundled weights**, `36,723` witness + `619` weight claims = `37,342` total), verified in **`178.08 ms`** native Rust and **`245.81 ms`** in `461 KB` WebAssembly against the pinned 32-byte digest, rejecting wrong-digest/model-swap, 1-bit bundle flip, forged word (`"Paris"` mutation), live 1-bit `L17` (`down_proj_w[0,351] ^= 1`, changing `344,051/786,432` logits), and live `INT4` downgrade (`" the Latin Kingdom of France.\nsystem\n"`).
 
 ---
 

@@ -93,8 +93,12 @@ impl Fp2 {
 }
 
 pub fn primitive_root_of_unity(n: usize) -> Fp2 {
+    primitive_root_of_unity_u64(n as u64)
+}
+
+pub fn primitive_root_of_unity_u64(n: u64) -> Fp2 {
     debug_assert!(n >= 1 && n.is_power_of_two());
-    let k = n.trailing_zeros() as u32;
+    let k = n.trailing_zeros();
     ROOT_2_62.pow(1u64 << (62 - k))
 }
 
@@ -303,11 +307,18 @@ impl Ts02Transcript {
     }
 
     pub fn squeeze_indices(&mut self, label: &[u8], count: usize, domain_size: usize) -> Vec<usize> {
+        self.squeeze_indices_u64(label, count, domain_size as u64)
+            .into_iter()
+            .map(|v| v as usize)
+            .collect()
+    }
+
+    pub fn squeeze_indices_u64(&mut self, label: &[u8], count: usize, domain_size: u64) -> Vec<u64> {
         let bits = if domain_size <= 1 { 0 } else { (domain_size - 1).ilog2() + 1 };
         let mask: u64 = if bits == 0 { 0 } else { (1u64 << bits) - 1 };
         let mut out = Vec::with_capacity(count);
         while out.len() < count {
-            let v = (self.squeeze_m61(label) & mask) as usize;
+            let v = self.squeeze_m61(label) & mask;
             if v < domain_size {
                 out.push(v);
             }

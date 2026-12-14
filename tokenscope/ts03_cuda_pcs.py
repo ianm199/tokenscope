@@ -18,6 +18,7 @@ Verified bit-for-bit against CPU `ts03_basefold.py`, `ts03_gkr_logup.py`, and Ru
 """
 import hashlib
 import struct
+import tempfile
 import time
 import cupy as cp
 import numpy as np
@@ -244,7 +245,63 @@ void ntt_global_stage_tw(
     buf[2ULL * idx1 + 1ULL] = o1.b;
 }
 
-// Build geometric twiddle table tw[j] = w_step^j in O(1) depth per thread using fp2_pow (for large stages).
+// Global butterfly stage using L2-cached 2-table factored twiddles (512 KB total for half up to 2^28!):
+//   w_step^j = tw_lo[j & 0x3FFF] * tw_hi[j >> 14] (1 Fp2 mul, 100% L2 cache resident, zero multi-GB twiddle VRAM!).
+extern "C" __global__
+void ntt_global_stage_factored(
+    uint64_t* __restrict__ buf,
+    const uint64_t* __restrict__ tw_lo,
+    const uint64_t* __restrict__ tw_hi,
+    uint32_t N, uint32_t half, int log_half
+) {
+    uint32_t tid = blockIdx.x * blockDim.x + threadIdx.x;
+    uint32_t num_bf = N >> 1;
+    if (tid >= num_bf) return;
+
+    uint32_t grp = tid >> log_half;
+    uint32_t j = tid & (half - 1u);
+    uint64_t idx0 = ((uint64_t)grp << (log_half + 1)) + j;
+    uint64_t idx1 = idx0 + half;
+
+    uint32_t j_lo = j & 0x3FFFu;
+    uint32_t j_hi = j >> 14;
+    Fp2 w_lo = { tw_lo[2u * j_lo], tw_lo[2u * j_lo + 1u] };
+    Fp2 w_hi = { tw_hi[2u * j_hi], tw_hi[2u * j_hi + 1u] };
+    Fp2 w = fp2_mul(w_lo, w_hi);
+
+    Fp2 u = { buf[2ULL * idx0], buf[2ULL * idx0 + 1ULL] };
+    Fp2 v_in = { buf[2ULL * idx1], buf[2ULL * idx1 + 1ULL] };
+    Fp2 v = fp2_mul(v_in, w);
+    Fp2 o0 = fp2_add(u, v);
+    Fp2 o1 = fp2_sub(u, v);
+    buf[2ULL * idx0] = o0.a;
+    buf[2ULL * idx0 + 1ULL] = o0.b;
+    buf[2ULL * idx1] = o1.a;
+    buf[2ULL * idx1 + 1ULL] = o1.b;
+}
+
+// Interleave 8 per-residue chunk slices [r][0..chunk_q-1] into contiguous [chunk_q * 8, 32] on GPU.
+extern "C" __global__
+void interleave_8_residues_kernel(
+    const uint8_t* __restrict__ r0, const uint8_t* __restrict__ r1,
+    const uint8_t* __restrict__ r2, const uint8_t* __restrict__ r3,
+    const uint8_t* __restrict__ r4, const uint8_t* __restrict__ r5,
+    const uint8_t* __restrict__ r6, const uint8_t* __restrict__ r7,
+    uint8_t* __restrict__ out,
+    uint32_t chunk_q
+) {
+    uint32_t q = blockIdx.x * blockDim.x + threadIdx.x;
+    if (q >= chunk_q) return;
+    const uint8_t* srcs[8] = { r0, r1, r2, r3, r4, r5, r6, r7 };
+    #pragma unroll
+    for (uint32_t r = 0; r < 8; r++) {
+        const uint64_t* s64 = (const uint64_t*)(srcs[r] + (uint64_t)q * 32ULL);
+        uint64_t* d64 = (uint64_t*)(out + ((uint64_t)q * 8ULL + (uint64_t)r) * 32ULL);
+        d64[0] = s64[0]; d64[1] = s64[1]; d64[2] = s64[2]; d64[3] = s64[3];
+    }
+}
+
+// Build geometric twiddle table tw[j] = w_step^j in O(1) depth per thread using fp2_pow (for medium stages).
 extern "C" __global__
 void build_twiddles_kernel(
     uint64_t* __restrict__ tw,
@@ -351,14 +408,13 @@ __device__ __forceinline__ void hash_leaf_145(uint32_t coset_idx, const Fp2 vals
     for (int i = 0; i < 8; i++) store_be32(out32 + 4 * i, st[i]);
 }
 
-// Hash coset leaves from a coset-streamed N-point NTT buffer `buf` for residue `r` (0..4):
-//   j = 8*q + r has vals[b] = buf[q + b*(N/8)].
-// If `do_conj` is set (for r in {1, 2, 3}), ALSO hashes residue `r_conj = 8 - r`:
-//   j' = 8*q + (8 - r) has vals[b] = conj(buf[N - 1 - (q + b*(N/8))]).
+// Hash coset leaves from a coset-streamed N-point NTT buffer `buf` for residue `r` (0..4) into
+// compact per-residue buffers `out_r` ([N/8, 32]) and optional `out_rc` ([N/8, 32]) for `8 - r`.
 extern "C" __global__
-void bf_hash_coset_residue_kernel(
+void bf_hash_coset_residue_compact_kernel(
     const uint64_t* __restrict__ buf_fp2,
-    uint8_t* __restrict__ leaf_hashes, // [N, 32]
+    uint8_t* __restrict__ out_r,
+    uint8_t* __restrict__ out_rc,
     uint32_t N, uint32_t r, int do_conj
 ) {
     uint32_t q_cnt = N >> 3;
@@ -372,7 +428,7 @@ void bf_hash_coset_residue_kernel(
         vals[b] = { buf_fp2[2ULL * t], buf_fp2[2ULL * t + 1ULL] };
     }
     uint32_t j = (q << 3) + r;
-    hash_leaf_145(j, vals, leaf_hashes + (uint64_t)j * 32ULL);
+    hash_leaf_145(j, vals, out_r + (uint64_t)q * 32ULL);
 
     if (do_conj) {
         Fp2 cvals[8];
@@ -383,7 +439,7 @@ void bf_hash_coset_residue_kernel(
             cvals[b] = fp2_conj(x);
         }
         uint32_t jc = (q << 3) + (8u - r);
-        hash_leaf_145(jc, cvals, leaf_hashes + (uint64_t)jc * 32ULL);
+        hash_leaf_145(jc, cvals, out_rc + (uint64_t)q * 32ULL);
     }
 }
 
@@ -913,18 +969,109 @@ def gpu_ntt_fp2_inplace(buf_gpu: cp.ndarray):
 
     k_tw = mod.get_function("build_twiddles_kernel")
     k_gl = mod.get_function("ntt_global_stage_tw")
-    tw_buf = None
+    k_gl_fac = mod.get_function("ntt_global_stage_factored")
+    tw_lo = cp.empty((16384, 2), dtype=cp.uint64)
+    tw_hi = cp.empty((16384, 2), dtype=cp.uint64)
     for s in range(shared_stages, log_n):
         half = 1 << s
         step = half << 1
         w_s = fp2_pow(omega_full, N // step)
-        if tw_buf is None or int(tw_buf.shape[0]) < half:
-            tw_buf = cp.empty((half, 2), dtype=cp.uint64)
-        b_tw = (half + 255) // 256
-        k_tw((b_tw,), (256,), (tw_buf, np.uint64(w_s[0]), np.uint64(w_s[1]), np.uint32(half)))
         num_bf = N >> 1
         b_gl = (num_bf + 255) // 256
-        k_gl((b_gl,), (256,), (buf_gpu, tw_buf, np.uint32(N), np.uint32(half), np.int32(s)))
+        if half <= 16384:
+            b_tw = (half + 255) // 256
+            k_tw((b_tw,), (256,), (tw_lo, np.uint64(w_s[0]), np.uint64(w_s[1]), np.uint32(half)))
+            k_gl((b_gl,), (256,), (buf_gpu, tw_lo, np.uint32(N), np.uint32(half), np.int32(s)))
+        else:
+            n_hi = (half + 16383) >> 14
+            assert n_hi <= 16384, f"NTT half={half} exceeds 2^28 factored limit"
+            w_hi_step = fp2_pow(w_s, 16384)
+            k_tw((16384 // 256,), (256,), (tw_lo, np.uint64(w_s[0]), np.uint64(w_s[1]), np.uint32(16384)))
+            k_tw(((n_hi + 255) // 256,), (256,), (tw_hi, np.uint64(w_hi_step[0]), np.uint64(w_hi_step[1]), np.uint32(n_hi)))
+            k_gl_fac((b_gl,), (256,), (buf_gpu, tw_lo, tw_hi, np.uint32(N), np.uint32(half), np.int32(s)))
+
+
+def _alloc_level_buf(n_rows: int, cols: int, dtype, mmap_holder: list):
+    """Allocate a numpy array in RAM if < 2 GiB, else as an OS-backed temp memmap in /tmp."""
+    nbytes = int(n_rows) * int(cols) * np.dtype(dtype).itemsize
+    if nbytes >= (2 << 30):
+        tf = tempfile.NamedTemporaryFile(dir="/tmp", prefix="ts03_bf_", suffix=".mmap")
+        mmap_holder.append(tf)
+        return np.memmap(tf, dtype=dtype, mode="w+", shape=(n_rows, cols))
+    return np.empty((n_rows, cols), dtype=dtype)
+
+
+class _ResidueLevel0:
+    """Zero-strided-write Level-0 leaf store backed by 8 sequential arrays [r][q, 32] (j = 8*q + r)."""
+    def __init__(self, res_arrays: list):
+        self.res = res_arrays
+    def __getitem__(self, idx: int):
+        return self.res[idx & 7][idx >> 3]
+
+
+def _build_merkle_levels_from_residues(res_arrays: list, N: int, mmap_holder: list):
+    """
+    Build all binary Merkle levels bottom-up on GPU from 8 sequential residue arrays [N/8, 32]
+    using chunked GPU interleaving (zero strided disk writes, <= 8 GiB GPU VRAM, <= 4 GiB CPU RAM!).
+    """
+    mod = _get_mod()
+    k_inter = mod.get_function("interleave_8_residues_kernel")
+    k_node = mod.get_function("bf_hash_merkle_nodes_kernel")
+
+    levels_cpu = [_ResidueLevel0(res_arrays)]
+    q_cnt = N >> 3
+    n_par = N >> 1
+    lvl1_cpu = _alloc_level_buf(n_par, 32, np.uint8, mmap_holder)
+
+    # Chunk into slices of at most 2^23 q-indices (= 2^26 leaves = 2 GiB GPU interleaved!)
+    max_q_chunk = 1 << 23
+    n_chunks = max(1, (q_cnt + max_q_chunk - 1) // max_q_chunk)
+    q_chunk = q_cnt // n_chunks
+    for ci in range(n_chunks):
+        q0 = ci * q_chunk
+        q1 = q0 + q_chunk
+        r_gpus = [cp.asarray(res_arrays[r][q0:q1]) for r in range(8)]
+        inter_g = cp.empty((q_chunk * 8, 32), dtype=cp.uint8)
+        k_inter(((q_chunk + 255) // 256,), (256,), (*r_gpus, inter_g, np.uint32(q_chunk)))
+        del r_gpus
+        par_chunk = q_chunk * 4
+        pa_g = cp.empty((par_chunk, 32), dtype=cp.uint8)
+        k_node(((par_chunk + 255) // 256,), (256,), (inter_g, pa_g, np.uint32(par_chunk)))
+        del inter_g
+        lvl1_cpu[ci * par_chunk : (ci + 1) * par_chunk] = cp.asnumpy(pa_g)
+        del pa_g
+    cp.get_default_memory_pool().free_all_blocks()
+    levels_cpu.append(lvl1_cpu)
+
+    # Level 1 -> Level 2 (chunk if n_par > 2^27, e.g. at N=2^29 n_par=2^28 = 8 GiB -> 2 chunks of 4 GiB)
+    if n_par > (1 << 27):
+        n_par2 = n_par >> 1
+        lvl2_cpu = _alloc_level_buf(n_par2, 32, np.uint8, mmap_holder)
+        c_in = n_par // 2
+        c_out = n_par2 // 2
+        for ci in range(2):
+            ch_g = cp.asarray(lvl1_cpu[ci * c_in : (ci + 1) * c_in])
+            pa_g = cp.empty((c_out, 32), dtype=cp.uint8)
+            k_node(((c_out + 255) // 256,), (256,), (ch_g, pa_g, np.uint32(c_out)))
+            lvl2_cpu[ci * c_out : (ci + 1) * c_out] = cp.asnumpy(pa_g)
+            del ch_g, pa_g
+        cp.get_default_memory_pool().free_all_blocks()
+        levels_cpu.append(lvl2_cpu)
+        cur = cp.asarray(lvl2_cpu)
+    else:
+        cur = cp.asarray(lvl1_cpu)
+
+    while int(cur.shape[0]) > 1:
+        n_p = int(cur.shape[0]) >> 1
+        nxt = cp.empty((n_p, 32), dtype=cp.uint8)
+        k_node(((n_p + 255) // 256,), (256,), (cur, nxt, np.uint32(n_p)))
+        arr_n = _alloc_level_buf(n_p, 32, np.uint8, mmap_holder)
+        arr_n[:] = cp.asnumpy(nxt)
+        levels_cpu.append(arr_n)
+        cur = nxt
+    del cur
+    cp.get_default_memory_pool().free_all_blocks()
+    return bytes(levels_cpu[-1][0].tobytes()), levels_cpu
 
 
 def _build_merkle_levels_gpu_to_cpu(leaf_hashes_gpu: cp.ndarray):
@@ -995,6 +1142,7 @@ class CudaBaseFoldCommitment:
         self.log_total = self.total_len.bit_length() - 1
         self.stop_log = basefold_stop_log(self.log_total, self.fold_log)
         self.rounds = self.log_total - self.stop_log
+        self._mmap_files = []
 
         if self.orig_len == self.total_len and witness_m61.dtype == np.uint64:
             self.flat_m61 = np.ascontiguousarray(witness_m61)
@@ -1005,7 +1153,7 @@ class CudaBaseFoldCommitment:
         N = self.total_len
         mod = _get_mod()
         k_prep = mod.get_function("prep_coset_m61_kernel")
-        k_leaf = mod.get_function("bf_hash_coset_residue_kernel")
+        k_leaf = mod.get_function("bf_hash_coset_residue_compact_kernel")
 
         msg_gpu = cp.asarray(self.flat_m61)
         if self.rounds == 0:
@@ -1019,12 +1167,16 @@ class CudaBaseFoldCommitment:
             self.root = hashlib.sha256(b"TS03-BF-TRIVIAL:" + cw_le).digest()
             self.levels_0 = None
         else:
-            # 5-NTT conjugate-symmetric coset-streamed commit!
+            # 5-NTT conjugate-symmetric coset-streamed commit with compact per-residue GPU leaf buffers!
+            # Peak VRAM at N=2^29 (536.8M M61 = 4.29B codeword): 4 + 8 + 4 = 16 GiB (fits 1x 23 GiB L4!).
             om8n = primitive_root_of_unity(8 * N)
             buf_gpu = cp.empty((N, 2), dtype=cp.uint64)
-            leaf_hashes_gpu = cp.empty((N, 32), dtype=cp.uint8)
+            q_cnt = N >> 3
+            lh_r_gpu = cp.empty((q_cnt, 32), dtype=cp.uint8)
+            lh_rc_gpu = cp.empty((q_cnt, 32), dtype=cp.uint8)
+            res_arrays = [_alloc_level_buf(q_cnt, 32, np.uint8, self._mmap_files) for _ in range(8)]
             b_n = (N + 255) // 256
-            b_q = ((N >> 3) + 255) // 256
+            b_q = (q_cnt + 255) // 256
 
             for r in range(5):  # r = 0, 1, 2, 3, 4 (r=5,6,7 handled by conjugate of 3,2,1!)
                 wr = fp2_pow(om8n, r)
@@ -1034,15 +1186,20 @@ class CudaBaseFoldCommitment:
                 )
                 gpu_ntt_fp2_inplace(buf_gpu)
                 do_conj = 1 if (1 <= r <= 3) else 0
-                k_leaf((b_q,), (256,), (buf_gpu, leaf_hashes_gpu, np.uint32(N), np.uint32(r), np.int32(do_conj)))
+                k_leaf((b_q,), (256,), (buf_gpu, lh_r_gpu, lh_rc_gpu, np.uint32(N), np.uint32(r), np.int32(do_conj)))
+                res_arrays[r][:] = cp.asnumpy(lh_r_gpu)
+                if do_conj:
+                    res_arrays[8 - r][:] = cp.asnumpy(lh_rc_gpu)
 
-            del buf_gpu
+            del buf_gpu, lh_r_gpu, lh_rc_gpu
+            if not keep_on_gpu:
+                del msg_gpu
+                msg_gpu = None
             cp.get_default_memory_pool().free_all_blocks()
-            self.root, self.levels_0 = _build_merkle_levels_gpu_to_cpu(leaf_hashes_gpu)
-            del leaf_hashes_gpu
+            self.root, self.levels_0 = _build_merkle_levels_from_residues(res_arrays, N, self._mmap_files)
 
         self._msg_gpu = msg_gpu if keep_on_gpu else None
-        if not keep_on_gpu:
+        if not keep_on_gpu and msg_gpu is not None:
             del msg_gpu
             cp.get_default_memory_pool().free_all_blocks()
 
@@ -1195,8 +1352,9 @@ def cuda_basefold_batch_open(
 
     sumcheck_polys = []
     layer_roots = []
-    # Store intermediate layers (levels_cpu, cw_cpu) for layers >= 1 (layer 1 has size N, layer 2 size N/8, ...)
+    # Store intermediate layers (levels_cpu, cw_cpu) for layers >= 1 (memmap-backed when >= 2 GiB)
     extra_layers = []
+    open_mmaps = []
 
     for rnd in range(rounds):
         half = (N >> (rnd + 1))
@@ -1227,12 +1385,19 @@ def cuda_basefold_batch_open(
             )
         f_gpu = f_nxt
 
-        g_nxt = cp.empty((half, 2), dtype=cp.uint64)
+        # In-place race-free MSB fold on g_gpu (each thread i < half reads i and i+half, writes i!)
         k_f(
             (b_h,), (256,),
-            (g_gpu, g_nxt, np.uint64(oma[0]), np.uint64(oma[1]), np.uint64(alpha[0]), np.uint64(alpha[1]), np.uint32(half)),
+            (g_gpu, g_gpu, np.uint64(oma[0]), np.uint64(oma[1]), np.uint64(alpha[0]), np.uint64(alpha[1]), np.uint32(half)),
         )
-        g_gpu = g_nxt
+        g_gpu = g_gpu[:half]
+        if rnd == 0 and comm._msg_gpu is None:
+            del msg_gpu
+            msg_gpu = None
+            cp.get_default_memory_pool().free_all_blocks()
+        elif rnd == 1:
+            g_gpu = g_gpu.copy()
+            cp.get_default_memory_pool().free_all_blocks()
 
         # Every fold_log rounds (except after final round), encode folded `f_gpu` directly to RS codeword!
         if ((rnd + 1) % fold_log) == 0 and (rnd + 1) < rounds:
@@ -1244,8 +1409,9 @@ def cuda_basefold_batch_open(
             lh_gpu = cp.empty((n_leaves, 32), dtype=cp.uint8)
             k_full_leaf(((n_leaves + 255) // 256,), (256,), (cw_gpu, lh_gpu, np.uint32(n_leaves)))
             root_l, lvls_l = _build_merkle_levels_gpu_to_cpu(lh_gpu)
-            # Keep cw on CPU for opening the <= 128 queried cosets (for layer 1 at 2^27, cw is 2 GiB in 51 GiB RAM!)
-            extra_layers.append((lvls_l, cp.asnumpy(cw_gpu), n_leaves))
+            cw_buf = _alloc_level_buf(cw_len, 2, np.uint64, open_mmaps)
+            cw_buf[:] = cp.asnumpy(cw_gpu)
+            extra_layers.append((lvls_l, cw_buf, n_leaves))
             del cw_gpu, lh_gpu
             layer_roots.append(root_l)
             tr.absorb_bytes(tag + f":root:{len(layer_roots)}".encode(), root_l)
@@ -1267,6 +1433,8 @@ def cuda_basefold_batch_open(
 
         # Layer 0: direct GPU coset eval + CPU Merkle multi-proof
         uniq_0 = sorted(set(cur_q))
+        if msg_gpu is None:
+            msg_gpu = cp.asarray(comm.flat_m61)
         cosets_0 = _eval_layer0_cosets_gpu(msg_gpu, uniq_0, N, log_n)
         aux_0 = _open_merkle_multi_from_levels(comm.levels_0, uniq_0)
         layer_openings.append({
@@ -1287,7 +1455,7 @@ def cuda_basefold_batch_open(
                 "aux_hashes": [h.hex() for h in aux],
             })
 
-    if comm._msg_gpu is None:
+    if comm._msg_gpu is None and msg_gpu is not None:
         del msg_gpu
     cp.get_default_memory_pool().free_all_blocks()
 
