@@ -4,8 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
-<title>Would you notice if your AI changed? · TokenScope</title>
-<meta name="description" content="Check a signed AI answer against a 30-layer inference proof. Try eight single-bit edits to one weight. Your browser verifies the proof without downloading the model.">
+<title>Retroactive Proof of Inference · TokenScope</title>
+<meta name="description" content="Would you notice if your AI changed? Check a signed reply against a proof in your browser. See how a single bit can change the scores behind an identical answer.">
+<meta property="og:title" content="Retroactive Proof of Inference · TokenScope">
+<meta property="og:description" content="We flipped one bit in SmolLM2. The answer stayed the same. See how a browser can catch the discrepancy after the fact.">
 <style>
 :root {
   --bg: #fbfaf7; --fg: #181a1f; --muted: #565d68; --line: #e2dfd7; --card: #ffffff; --subtle: #f4f2ec;
@@ -130,7 +132,14 @@ a:hover{text-decoration:underline}
 .intro{text-align:center;padding:15px 0 7px}
 h1,.chapter h2{font:500 clamp(36px,4.8vw,54px)/1.07 var(--serif);letter-spacing:-.045em;text-wrap:balance}
 .intro p,.chapter>p,#signed>p,#custom-notice p{font:400 18px/1.54 var(--body);color:var(--muted);max-width:66ch;margin:15px 0}
-.intro p{max-width:64ch;margin:15px auto 0;text-wrap:pretty}
+.intro h2{font:italic 500 clamp(22px,2.6vw,30px)/1.2 var(--serif);letter-spacing:-.025em;color:var(--teal);margin:8px 0 0}
+.intro p{max-width:60ch;margin:12px auto 0;text-wrap:balance}
+.how{display:grid;grid-template-columns:repeat(3,1fr);gap:30px;text-align:left;list-style:none;padding:0;margin:24px 0 0}
+.how li{position:relative;color:var(--muted);font-size:14px;line-height:1.45;text-wrap:pretty}
+.how strong{display:flex;align-items:center;gap:9px;margin-bottom:6px;font-size:16px;color:var(--fg)}
+.how svg{flex:none;width:30px;height:30px;stroke:var(--teal);stroke-width:1.6;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.how li:not(:last-child) strong::after{content:"";height:1px;background:var(--line);flex:1;margin-right:-18px}
+.setup{max-width:56ch;margin:8px auto 0;text-align:center;color:var(--muted);text-wrap:balance}
 .desk,.figure{border:1px solid var(--line);border-radius:18px;background:var(--card);padding:28px 38px;box-shadow:0 7px 20px #222c3010}
 .desk{background:radial-gradient(circle at center,color-mix(in srgb,var(--line),transparent 44%) .7px,transparent .8px) 0 0/16px 16px,var(--card)}
 .stage{display:flex;align-items:center;gap:10px;font-weight:650;letter-spacing:-.02em;font-size:16px}
@@ -229,7 +238,13 @@ summary{font-weight:600;cursor:pointer;padding:8px 0}
  .logo{font-size:16px;gap:5px}.logo svg{width:23px}
  nav{padding-bottom:12px}
  .intro{padding:10px 0}
- .intro p,.chapter>p,#signed>p,#custom-notice p{font-size:16px;margin:10px 0}
+ .intro p,.chapter>p,#signed>p,#custom-notice p{font-size:16px;margin:10px auto}
+ .how{grid-template-columns:1fr;gap:12px;margin:18px auto 0;max-width:52ch}
+ .how li{padding-left:40px;line-height:1.4}
+ .how strong{display:inline;margin-right:4px;font-size:14px}
+ .how svg{position:absolute;left:0;top:1px}
+ .how li:not(:last-child) strong::after{position:absolute;left:15px;top:35px;bottom:-7px;width:1px;height:auto}
+ .setup{font-size:13px}
  .desk,.figure{padding:18px 12px;border-radius:13px}
  .stage{font-size:14px;gap:7px}
  #prompt{font-size:17px;padding:8px 4px}
@@ -249,6 +264,14 @@ summary{font-weight:600;cursor:pointer;padding:8px 0}
  #checks{gap:5px}
  #steps button{font-size:13px;padding:6px 7px}
 }
+@media(max-width:365px){
+ .links{gap:7px}.links a{font-size:11px}
+ .intro h2{font-size:19px;text-wrap:balance}
+ .intro p{font-size:15px}
+ .how li,.how strong{font-size:13px}
+ .input{flex-direction:column}
+ #send{width:100%}
+}
 </style>
 </head>
 <body>
@@ -258,14 +281,30 @@ summary{font-weight:600;cursor:pointer;padding:8px 0}
     <div class="links"><a href="#scores">Scores</a><a href="#proof">Proof</a><a href="#tools">Verifier</a><a href="https://github.com/ianm199/tokenscope">GitHub ↗</a></div>
   </nav>
   <header class="intro">
-    <h1>Would you notice if your AI changed?</h1>
-    <p>Your provider promises a particular model. We changed one binary digit in one of its 135 million weights. Can you spot the difference?</p>
+    <h1>Retroactive Proof of Inference</h1>
+    <h2>Would you notice if your AI changed?</h2>
+    <p>TokenScope lets you check a signed AI reply against the model you were promised, long after the conversation ends.</p>
+    <ol class="how" aria-label="How TokenScope works">
+      <li>
+        <strong><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 28V4h20v24l-5-3-5 3-5-3zM11 10h10m-10 4h7m-7 7 3-3 2 3 5-2"/></svg>Save the receipt</strong>
+        The provider signs your prompt, its reply and a summary of its prediction scores.
+      </li>
+      <li>
+        <strong><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 2 10l14 7 14-7zM2 16l14 7 14-7M2 22l14 7 14-7"/></svg>Prove it later</strong>
+        Anyone with the model can prove what it would predict for your prompt.
+      </li>
+      <li>
+        <strong><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="5" width="28" height="22" rx="3"/><path d="M2 11h28M7 8h.1m3 0h.1M11 19l3 3 7-7"/></svg>Check the claim</strong>
+        Your browser checks the receipt against the proof without downloading the model.
+      </li>
+    </ol>
   </header>
 
   <main>
   <section id="try">
     <div class="desk">
       <div class="stage"><b>1</b> Give both models the same prompt</div>
+      <p class="setup">For the first comparison, we flipped a single bit in one of SmolLM2’s 135 million weights.</p>
       <form id="compose">
         <label for="prompt" class="sr">Write the beginning of a sentence</label>
         <div class="input"><input id="prompt" placeholder="Start a sentence…" autocomplete="off" spellcheck="false" maxlength="420" value="The capital of France is"><button id="send" disabled>Run both</button></div>
@@ -315,7 +354,7 @@ summary{font-weight:600;cursor:pointer;padding:8px 0}
     <section class="chapter" id="scores">
       <div class="stage"><b>2</b> Look inside one choice</div>
       <h2 id="score-heading">How can the same word win twice?</h2>
-      <p>A model writes one piece of text at a time. Each piece is a <em>token</em>. At each step, both models score 49,152 possibilities. Here they always pick the highest score.</p>
+      <p>A language model builds a reply one piece of text at a time. Each piece is a <em>token</em>. This process is called <em>inference</em>. At each step, SmolLM2 scores 49,152 possible next tokens. In this demo, the highest score wins.</p>
       <div class="figure">
         <div class="spread"><strong>Pick a token to inspect</strong><span class="meta" id="step-label"></span></div>
         <div id="steps"></div>
@@ -354,8 +393,8 @@ summary{font-weight:600;cursor:pointer;padding:8px 0}
       <div id="signed">
         <div class="stage"><b>3</b> Check the provider’s claim</div>
         <h2>Can you check the answer without the model?</h2>
-        <p>Suppose the provider says it used the original model. It signs a receipt with the reply and a short summary of the scores. We call this summary a <em>fingerprint</em>.</p>
-        <p>Someone with the original weights can make a mathematical proof of what the model would produce. Your browser checks the proof and the signature separately. A valid signature tells you who signed the receipt. Comparing the fingerprints tells you whether the signed scores agree with the proof.</p>
+        <p>In the France example, the provider claims it used the original SmolLM2. Its receipt includes a <em>fingerprint</em>, a short summary of all 786,432 prediction scores. Even when the words match, a different fingerprint can expose a false claim.</p>
+        <p>We made a 2.38 MiB proof for the original model in advance. Your browser checks the proof for all 30 layers, verifies the demo signature and compares the two fingerprints below.</p>
         <div class="figure proof-figure">
           <div class="lanes">
             <div class="lane">
@@ -374,7 +413,7 @@ summary{font-weight:600;cursor:pointer;padding:8px 0}
           <div id="checks"></div>
           <div class="actions"><button id="repeat" class="action">Verify again</button><button id="compare-original">Compare the original</button></div>
         </div>
-        <p class="caption">Anyone can sign with the public test key. Different fingerprints establish a contradiction. A match leaves open whether the signer reused cached scores.</p>
+        <p class="caption">Anyone can sign with the public test key. A match means the receipt agrees with the proof. The provider could have reused a cached result, so the check leaves the time and hardware unknown.</p>
       </div>
     </section>
   </article>

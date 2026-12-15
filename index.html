@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TokenScope — Cryptographic Proof of LLM Inference</title>
-<meta name="description" content="Verify a 2.38 MiB proof of 30-layer SmolLM2 inference in a browser. Check signed greedy replies or replay public Qwen models independently.">
+<title>TokenScope · Retroactive Proof of Inference</title>
+<meta name="description" content="Would you notice if your AI changed? Check a signed reply against a proof of what the promised model would predict, right in your browser.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://ianm199.github.io/tokenscope/">
-<meta property="og:title" content="TokenScope — Zero-Weight Cryptographic Proof of 30-Layer LLM Inference">
-<meta property="og:description" content="Verify a 2.38 MiB proof of 30-layer SmolLM2 inference in a browser. Check signed greedy replies or replay public Qwen models independently.">
+<meta property="og:title" content="TokenScope · Retroactive Proof of Inference">
+<meta property="og:description" content="Would you notice if your AI changed? Check a signed reply against a proof of what the promised model would predict, right in your browser.">
 <meta property="og:image" content="https://ianm199.github.io/tokenscope/og-card.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="TokenScope — Zero-Weight Cryptographic Proof of 30-Layer LLM Inference">
-<meta name="twitter:description" content="Verify a 2.38 MiB proof of 30-layer SmolLM2 inference in a browser. Check signed greedy replies or replay public Qwen models independently.">
+<meta name="twitter:title" content="TokenScope · Retroactive Proof of Inference">
+<meta name="twitter:description" content="Would you notice if your AI changed? Check a signed reply against a proof of what the promised model would predict, right in your browser.">
 <meta name="twitter:image" content="https://ianm199.github.io/tokenscope/og-card.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
@@ -41,7 +41,7 @@ nav { display: flex; align-items: center; justify-content: space-between; gap: 1
 .nav-links a.primary { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 
 .hero { display: flex; flex-direction: column; gap: 14px; }
-.eyebrow { font: 600 11.5px var(--mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
+.hero h2 { font: italic 500 clamp(22px, 2.5vw, 30px)/1.2 Georgia, serif; color: var(--accent); margin: 0; }
 h1 { font: 700 clamp(1.9rem, 4vw, 2.75rem)/1.12 var(--display); margin: 0; letter-spacing: -0.02em; }
 .lead { font-size: 16px; color: var(--muted); max-width: 860px; margin: 0; }
 .lead strong { color: var(--fg); }
@@ -98,7 +98,7 @@ footer a { color: var(--accent); text-decoration: none; }
   <nav>
     <a class="logo" href="./"><span class="logo-dot"></span>TokenScope</a>
     <div class="nav-links">
-      <a class="primary" href="./ts03/">Live 30L Verifier</a>
+      <a class="primary" href="./ts03/">Try the demo</a>
       <a href="./paper/">Paper</a>
       <a href="./spec/SPEC.md">Spec</a>
       <a href="https://github.com/ianm199/tokenscope">GitHub</a>
@@ -106,10 +106,10 @@ footer a { color: var(--accent); text-decoration: none; }
   </nav>
 
   <section class="hero">
-    <div class="eyebrow">Zero-Weight Cryptographic Proofs (TS03) &middot; Signed Receipts (TS03R2) &middot; Deterministic Exact-INT8 Execution</div>
-    <h1>Cryptographic Proof of LLM Inference</h1>
+    <h1>Retroactive Proof of Inference</h1>
+    <h2>Would you notice if your AI changed?</h2>
     <p class="lead">
-      Check a greedy reply against a public integer model. The browser verifies all <strong>30 layers</strong> of SmolLM2-135M from a <strong>2.38 MiB</strong> proof. A separate signed endpoint binds the prompt, output IDs, score fingerprint and client nonce.
+      TokenScope lets you check an AI provider’s claim after the conversation ends. The provider signs a receipt for your prompt, its answer and a summary of the prediction scores. Later, anyone with the promised model can prove what it would predict. Your browser checks the receipt against that proof without downloading the model.
     </p>
   </section>
 
@@ -124,8 +124,8 @@ footer a { color: var(--accent); text-decoration: none; }
     <a class="portal featured" href="./ts03/">
       <div>
         <div class="tag">Interactive · Runs in your browser</div>
-        <h2>Would you notice if your AI changed?</h2>
-        <p>Give two versions of the same model a prompt. See which words nearly won. Check a signed example against a proof, or load the weights to run a sentence of your own.</p>
+        <h2>One bit changed. Both models answered “Paris.”</h2>
+        <p>We flipped one bit in SmolLM2. All 12 tokens stayed the same, but 344,051 prediction scores changed. See how the proof catches the discrepancy, then try your own prompt locally.</p>
       </div>
       <div class="cta">Try the experiment &rarr;</div>
     </a>
