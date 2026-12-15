@@ -159,7 +159,9 @@ button{font:550 14px var(--body);border-radius:7px}
 .machine small{display:block;color:var(--muted);font-size:13px;margin-top:3px}
 .answer{position:relative;white-space:pre-line;text-align:left;background:var(--tint);border:1px solid color-mix(in srgb,var(--ink),transparent 75%);border-radius:12px;padding:16px 20px;font:500 21px/1.4 var(--serif);min-height:94px;overflow-wrap:anywhere}
 .answer::before{content:"";position:absolute;left:calc(50% - 8px);top:-9px;width:15px;height:15px;background:var(--tint);border-left:inherit;border-top:inherit;transform:rotate(45deg)}
-.answer .newline + .newline {display:none}
+.answer small{display:block;font:600 12px var(--body);color:var(--ink);margin-bottom:3px}
+.answer .seed{display:block;color:var(--muted);font-size:.87em;white-space:pre-wrap;margin-bottom:10px}
+.answer .generated{white-space:pre-wrap}
 #offline{align-self:center;font-weight:600}
 .answer .diff{background:color-mix(in srgb,var(--ink),transparent 82%);box-decoration-break:clone}
 .takeaway{font-size:18px;line-height:1.42;font-weight:600;letter-spacing:-.025em;text-align:center;margin:20px 0 12px;text-wrap:balance}
@@ -212,6 +214,10 @@ summary{font-weight:600;cursor:pointer;padding:8px 0}
 #outcome{font:600 12px var(--mono);letter-spacing:.06em;margin-bottom:5px}
 #checks{margin:10px 0 18px;font-weight:400}
 #signed>.caption{font-size:14px}
+#run-summary{display:grid;grid-template-columns:auto 1fr;gap:12px 20px;font-size:16px}
+#run-summary dt{color:var(--muted)}
+#run-summary dd{margin:0;font-weight:600;min-width:0}
+#summary-prompt{white-space:pre-wrap}
 .notes,.tool-drawer{width:100%;border-top:1px solid var(--line);padding:14px 0;font-size:15px}
 .notes pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .tool-drawer>*{margin-bottom:12px}
@@ -276,11 +282,11 @@ summary{font-weight:600;cursor:pointer;padding:8px 0}
         <div class="lanes">
           <div class="lane">
             <div class="machine"><div id="left-model"></div><div><h3>Original model</h3><small>SmolLM2 · 135M</small></div></div>
-            <div id="proof-tokens" class="answer"></div>
+            <div class="answer"><small>Prompt</small><span class="seed"></span><small>Generated text</small><span id="proof-tokens" class="generated"></span></div>
           </div>
           <div class="lane alt">
             <div class="machine"><div id="right-model"></div><div><h3 id="label-b">One bit changed</h3><small id="run-label"></small></div></div>
-            <div id="run-tokens" class="answer"></div>
+            <div class="answer"><small>Prompt</small><span class="seed"></span><small>Generated text</small><span id="run-tokens" class="generated"></span></div>
           </div>
         </div>
         <div class="takeaway" id="takeaway"></div>
@@ -333,14 +339,21 @@ summary{font-weight:600;cursor:pointer;padding:8px 0}
     </section>
 
     <section class="chapter" id="proof">
-      <div class="stage"><b>3</b> Check the provider’s claim</div>
-      <h2>Can you check the answer without the model?</h2>
       <div id="custom-notice" hidden>
+        <div class="stage"><b>3</b> Review this run</div>
+        <h2>What changed for this prompt?</h2>
+        <dl id="run-summary" class="figure">
+          <dt>Prompt</dt><dd id="summary-prompt"></dd>
+          <dt>Model edit</dt><dd id="summary-edit"></dd>
+          <dt>Output</dt><dd id="summary-output"></dd>
+          <dt>Scores</dt><dd id="summary-scores"></dd>
+        </dl>
         <p id="local-message"></p>
-        <p>A proof covers a specific prompt and answer. The signed example below is available for the France prompt.</p>
-        <button class="action" id="back-proof">Check the France example</button>
+        <button class="action" id="back-proof">Switch to France to verify a proof</button>
       </div>
       <div id="signed">
+        <div class="stage"><b>3</b> Check the provider’s claim</div>
+        <h2>Can you check the answer without the model?</h2>
         <p>Suppose the provider says it used the original model. It signs a receipt with the reply and a short summary of the scores. We call this summary a <em>fingerprint</em>.</p>
         <p>Someone with the original weights can make a mathematical proof of what the model would produce. Your browser checks the proof and the signature separately. A valid signature tells you who signed the receipt. Comparing the fingerprints tells you whether the signed scores agree with the proof.</p>
         <div class="figure proof-figure">
@@ -367,7 +380,7 @@ summary{font-weight:600;cursor:pointer;padding:8px 0}
   </article>
   </main>
   <div id="error-message" role="alert" hidden></div>
-  <details class="notes">
+  <details class="notes" id="france-notes" hidden>
     <summary>Technical details and reproducible data for the France example</summary>
     <p><strong>Your browser verifies the original model’s proof.</strong> It checks 12 greedy token choices and a fingerprint of the scores across 16 positions. The model is a pinned integer version of SmolLM2-135M-Instruct. The five prompt tokens and the first eleven generated tokens supply the 16 inputs. The final input predicts the twelfth token. The proof was generated in advance.</p>
     <p><strong>The demo signer claims every run came from that model.</strong> The browser checks the Ed25519 signature with a public test key. It compares token IDs first. When they match, it compares the signed fingerprint against the proof. A mismatch exposes a false claim. Someone could still sign cached results. The proof alone cannot identify which weight changed.</p>
@@ -379,7 +392,7 @@ summary{font-weight:600;cursor:pointer;padding:8px 0}
     <details><summary>Inspect this signed receipt and the proof result</summary><pre id="experiment-data"></pre></details>
   </details>
   <a id="offline" href="./tokenscope.html" download>Save the four examples and verifier for offline use (4 MB)</a>
-  <details class="tool-drawer" id="tools"><summary>Advanced verifier · Upload a proof or signed receipt</summary>
+  <details class="tool-drawer" id="tools"><summary>Advanced verifier · France example or upload your own proof</summary>
   <div class="spread"><a href="#provider">Check your own receipt</a></div>
   <section class="kpis">
     <div class="kpi"><div class="k">Model Proved</div><div class="v">30L &middot; 134.5M</div><div class="s">SmolLM2-135M-Instruct (GQA 9:3)</div></div>
@@ -597,7 +610,6 @@ function showTokens(target, tokens, ids, expected) {
     ...tokens.map((word, i) => {
       const span = document.createElement("span");
       span.textContent = word;
-      if (word === "\n") span.classList.add("newline");
       span.title = "Token " + (i + 1) + " · ID " + ids[i];
       if (ids[i] !== expected[i]) span.classList.add("diff");
       return span;
@@ -658,7 +670,7 @@ function machine(changed) {
 function invalidate() {
   selection++;
   el("story").hidden = el("map").hidden = el("error-message").hidden = true;
-  el("signed").hidden = true;
+  el("signed").hidden = el("france-notes").hidden = true;
   el("trace").hidden = true;
   el("checks").replaceChildren();
   el("outcome").textContent = el("experiment-data").textContent = "";
@@ -678,7 +690,7 @@ function setControls() {
   el("send").disabled = busy || !text.trim() || !allowed;
   el("send").textContent = busy
     ? "Running…"
-    : cached
+    : cached || !el("map").hidden
       ? "See scores ↓"
       : ready
         ? "Run both"
@@ -730,6 +742,10 @@ function renderSteps(at) {
     );
   }
   const delta = b.score_changes[b.score_changes.length - el("steps").children.length + at];
+  const token = a.tokens[at] === "\n" ? "a line break" : "“" + display(a.tokens[at]) + "”";
+  el("score-heading").textContent = at === first
+    ? "Why did the answers split at token " + (at + 1) + "?"
+    : "Why did both runs pick " + token + "?";
   el("insight").textContent =
     at === first
       ? "This is where the answers split. Each next choice will use a different input."
@@ -754,12 +770,6 @@ function updatePlot(a, b, first) {
       return button;
     }),
   );
-  el("score-heading").textContent =
-    first >= 0
-      ? "Which choice changed the answer?"
-      : change >= 0
-        ? "How can the same word win twice?"
-        : "How does a model choose its next word?";
   el("rank-label").textContent = mode === "original" ? "Second run" : "Edited scores";
   renderSteps(first >= 0 ? first : Math.max(0, change));
 }
@@ -775,6 +785,7 @@ function renderMap(a, b, first, local) {
         : "No edits";
   const left = a.ids ?? a.receipt.gen_tokens,
     right = b.ids ?? b.receipt.gen_tokens;
+  for (const seed of document.querySelectorAll(".seed")) seed.textContent = activeText;
   showTokens("proof-tokens", a.tokens, left, left);
   showTokens("run-tokens", b.tokens, right, left);
   const changed = b.score_changes.reduce((total, n) => total + n, 0);
@@ -786,11 +797,23 @@ function renderMap(a, b, first, local) {
         ? "Identical answers. " + fmt(changed) + " prediction scores changed."
         : "Both the answers and all the scores match.";
   el("map").hidden = el("story").hidden = false;
-  el("signed").hidden = local;
+  el("signed").hidden = el("france-notes").hidden = local;
   el("custom-notice").hidden = !local;
-  el("local-message").textContent = trial(activeText, bit)
-    ? "You compared two recorded runs. These scores come from the browser model."
-    : "Your browser ran the two models directly. You can inspect every shared choice above.";
+  if (local) {
+    el("summary-prompt").textContent = activeText;
+    el("summary-edit").textContent = el("run-label").textContent;
+    el("summary-output").textContent = first < 0
+      ? "All " + left.length + " tokens matched"
+      : "Token " + (first + 1) + " differed · “" + display(a.tokens[first]) +
+        "” vs “" + display(b.tokens[first]) + "”";
+    el("summary-scores").textContent = fmt(changed) + " of " +
+      fmt(b.score_changes.length * 49152) + " changed" +
+      (first < 0 ? "" : " through token " + (first + 1));
+    el("local-message").textContent = (trial(activeText, bit)
+      ? "You compared two recorded runs."
+      : "Your browser ran both models locally.") +
+      " This prompt has no signed receipt or proof.";
+  }
   el("restore").textContent = mode === "original" ? "Flip one bit" : "Undo the edit";
   el("bit-controls").hidden = mode !== "bit";
   el("weight").textContent = "Layer 17 · bit " + bit;
@@ -821,6 +844,7 @@ function renderMap(a, b, first, local) {
   el("load-edits").hidden = !local || ready || assets || !modelPin;
   updatePlot(a, b, first);
   renderTrace(b, first);
+  setControls();
 }
 async function selectRun(next, index = bit) {
   invalidate();
@@ -963,9 +987,8 @@ function bindPrompts() {
   el("compose").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (el("send").disabled) return;
-    const cached = input.value === france || trial(input.value, bit);
-    if (el("map").hidden || !cached) await selectRun("bit", bit);
-    if (cached && !el("story").hidden) el("scores").scrollIntoView();
+    if (el("map").hidden) await selectRun("bit", bit);
+    if (!el("story").hidden) el("scores").scrollIntoView();
   });
   [france, ...Object.keys(examples)].forEach((text, i) => {
     const button = document.querySelector('[data-example="' + i + '"]');
