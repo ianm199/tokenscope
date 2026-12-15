@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TokenScope — Cryptographic Proof of LLM Inference</title>
-<meta name="description" content="Verify all 30 layers of SmolLM2-135M-Instruct (134.5M params) in 298 ms in browser WebAssembly from a 2.38 MiB zero-weight proof, pair every API call with a 256-byte Ed25519 receipt, and audit 7B models via 0-bit deterministic replay.">
+<meta name="description" content="Verify a 2.38 MiB proof of 30-layer SmolLM2 inference in a browser. Check signed greedy replies or replay public Qwen models independently.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://ianm199.github.io/tokenscope/">
 <meta property="og:title" content="TokenScope — Zero-Weight Cryptographic Proof of 30-Layer LLM Inference">
-<meta property="og:description" content="2.38 MiB proof (0 bytes of bundled weights) verifies all 30 layers of SmolLM2-135M-Instruct in 298 ms in browser WASM against one 32-byte digest, paired with 256-byte Ed25519 commit-and-prove receipts and 0-bit deterministic 7B replay.">
+<meta property="og:description" content="Verify a 2.38 MiB proof of 30-layer SmolLM2 inference in a browser. Check signed greedy replies or replay public Qwen models independently.">
 <meta property="og:image" content="https://ianm199.github.io/tokenscope/og-card.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="TokenScope — Zero-Weight Cryptographic Proof of 30-Layer LLM Inference">
-<meta name="twitter:description" content="Verify full 30-layer SmolLM2-135M inference live in your browser in 298 ms with zero downloaded model weights, plus 256-byte Ed25519 receipts catching 1-bit Layer-17 edits and INT4 downgrades.">
+<meta name="twitter:description" content="Verify a 2.38 MiB proof of 30-layer SmolLM2 inference in a browser. Check signed greedy replies or replay public Qwen models independently.">
 <meta name="twitter:image" content="https://ianm199.github.io/tokenscope/og-card.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
@@ -106,35 +106,35 @@ footer a { color: var(--accent); text-decoration: none; }
   </nav>
 
   <section class="hero">
-    <div class="eyebrow">Zero-Weight Cryptographic Proofs (TS03) &middot; 256-Byte Receipts (TS03R) &middot; Deterministic Exact-INT8 Execution</div>
+    <div class="eyebrow">Zero-Weight Cryptographic Proofs (TS03) &middot; Signed Receipts (TS03R2) &middot; Deterministic Exact-INT8 Execution</div>
     <h1>Cryptographic Proof of LLM Inference</h1>
     <p class="lead">
-      When an API server returns text, you cannot tell from the output alone whether it ran the model you paid for. TokenScope verifies all <strong>30 layers</strong> of real <strong>SmolLM2-135M-Instruct</strong> (<code>134.5M</code> parameters) inside a browser tab in <strong>298 ms</strong> from a <strong>2.38 MiB</strong> proof containing <strong>0 bytes of model weights</strong>, pairs every live call with a <strong>256-byte</strong> Ed25519 receipt, and scales <code>0</code>-bit deterministic replay to <code>7B</code> models.
+      Check a greedy reply against a public integer model. The browser verifies all <strong>30 layers</strong> of SmolLM2-135M from a <strong>2.38 MiB</strong> proof. A separate signed endpoint binds the prompt, output IDs, score fingerprint and client nonce.
     </p>
   </section>
 
   <section class="kpis">
     <div class="kpi"><div class="k">30L SmolLM2-135M Verify</div><div class="v">297.7 ms</div><div class="s">2.38 MiB proof &middot; 0 B weights &middot; 37,343 claims (WASM)</div></div>
-    <div class="kpi"><div class="k">Per-Call Signed Receipt</div><div class="v">256 bytes</div><div class="s">Ed25519 + 16 B eval_fp &middot; catches 1-bit L17 &amp; INT4</div></div>
-    <div class="kpi"><div class="k">Cross-GPU Parity (7B)</div><div class="v">0 bits</div><div class="s">L4 SM 8.9 == T4 SM 7.5 == CPU == B=1..32</div></div>
+    <div class="kpi"><div class="k">Live receipt · 12 tokens</div><div class="v">288 bytes</div><div class="s">TS03R2 · Ed25519 and client nonce</div></div>
+    <div class="kpi"><div class="k">Qwen2.5 parity · 1.5B</div><div class="v">0 bits</div><div class="s">L4 and T4 · 7,900,672 scores checked</div></div>
     <div class="kpi"><div class="k">7B Replay (S=64)</div><div class="v">42.9 ms</div><div class="s">31.6&ndash;340.5 tok/s offline &middot; 17.7 ms at 1.5B</div></div>
   </section>
 
   <section class="portals">
     <a class="portal featured" href="./ts03/">
       <div>
-        <div class="tag">Interactive &middot; Zero GPU &middot; Zero Weights</div>
-        <h2>Live 30-Layer Proof Verifier</h2>
-        <p>Run the compiled <code>472 KB</code> Rust WebAssembly verifier in your browser on a real <code>2.38 MiB</code> <code>SmolLM2-135M</code> proof against its hardcoded 32-byte digest, trigger 4 proof tampers, and test live WebCrypto Ed25519 fraud proofs catching 1-bit Layer-17 edits and secret <code>INT4</code> downgrades.</p>
+        <div class="tag">Interactive · Runs in your browser</div>
+        <h2>Would you notice if your AI changed?</h2>
+        <p>Give two versions of the same model a prompt. See which words nearly won. Check a signed example against a proof, or load the weights to run a sentence of your own.</p>
       </div>
-      <div class="cta">Verify 30-Layer Proof Live &rarr;</div>
+      <div class="cta">Try the experiment &rarr;</div>
     </a>
 
     <a class="portal" href="./paper/">
       <div>
         <div class="tag">Technical Paper v0.3.0 &middot; HTML &amp; PDF</div>
         <h2>Read the Paper</h2>
-        <p>Complete design and empirical evaluation of <code>TS03</code> (BaseFold + GKR-LogUp), <code>TS03R</code> commit-and-prove receipts, the 3-tier OpenRouter router deployment blueprint, live T4 hardware-metering stress tests for AI 2027 governance, and independent cryptographic audit results.</p>
+        <p>The archived paper describes the TS03 protocol and early research estimates. Read the corrections on the HTML page before using deployment or governance figures.</p>
       </div>
       <div class="cta">Read Paper (HTML / PDF / LaTeX) &rarr;</div>
     </a>
@@ -143,14 +143,14 @@ footer a { color: var(--accent); text-decoration: none; }
       <div>
         <div class="tag">Protocol Spec &amp; Rust Verifier</div>
         <h2>Specification &amp; Source</h2>
-        <p>Exact integer arithmetic, canonical 40-digit Decimal LUTs, <code>TS03B</code> binary wire format, <code>TS03R</code> Ed25519 receipt schema, single-sequence <code>vLLM 0.35.0</code> integration, and the zero-dependency Rust verifier crate (<code>crates/tokenscope-core</code>).</p>
+        <p>Exact integer arithmetic, canonical 40-digit Decimal LUTs, <code>TS03B</code> binary wire format, <code>TS03R2</code> Ed25519 receipt schema, single-sequence <code>vLLM 0.35.0</code> integration, and the zero-dependency Rust verifier crate (<code>crates/tokenscope-core</code>).</p>
       </div>
       <div class="cta">Open SPEC.md &rarr;</div>
     </a>
   </section>
 
   <div class="notice">
-    <strong>Exact Scope &amp; Honest Boundaries:</strong> Rate-<code>1/8</code> BaseFold with <code>t=128</code> queries delivers <code>~106</code>-bit query soundness in the unique-decoding regime and <code>~85</code>-bit BCIKS20 fold-phase soundness at <code>N=2<sup>29</sup></code> over <code>F<sub>p&sup2;</sub></code>. Verification requires providers to run TokenScope's deterministic integer engine (<code>+3.3%&ndash;3.7%</code> WikiText-2 perplexity for per-channel <code>INT8</code>; block-32 <code>MXINT8</code> planned). Software proofs confirm which weights produced a response; bounding total physical compute on sovereign GPUs requires on-die Tensor Core FLOP counters, Prefix-Trie receipt deduplication, hardware-bound freshness, and RL workload oversight (our live T4 telemetry refutes wall-power meters via a <code>139&times;</code> decode-vs-training energy-per-FLOP gap).
+    <strong>What verification establishes.</strong> The verifier checks agreement with the pinned integer model. The proof can be computed later on different hardware. A receipt alone cannot establish where, when or how much computation occurred. The protocol’s combined soundness bound remains open.
   </div>
 
   <section class="scroll">

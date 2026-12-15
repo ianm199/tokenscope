@@ -125,6 +125,12 @@ ol.refs a:hover { text-decoration: underline; }
   </aside>
 
   <article class="paper">
+    <aside style="border:1px solid currentColor;padding:1em;line-height:1.55;margin:1em 0">
+      <strong>Corrections for the archived v0.3.0 paper and PDF</strong>
+      <p>The archived 12-token TS03R example is 256 bytes. The live greedy service uses the 288-byte TS03R2 format for 12 tokens. The signer can reuse cached scores. The proof establishes agreement with the committed model. It cannot establish fresh execution or hardware use.</p>
+      <p>Cross-GPU Qwen parity covers 1.5B. The 7B measurements cover replay. The published SmolLM2 proof uses host float32 weight rounding. Its padded main witness holds 2²⁸ M61 entries at 16 positions. The 106-bit and 85-bit estimates describe separate terms. The overall bound remains open. A cubic extension lacks the required power-of-two roots.</p>
+      <p>The energy comparison used one T4. The 139× ratio applies to single-request decode. Prefill yielded 1.06×. The 95.8% cluster figure and the 96.3% rollout estimate are projections. See the <a href="../spec/SPEC.md">current specification</a>.</p>
+    </aside>
     <header class="paper-head">
       <div class="preprint-tag">Technical Paper &middot; TokenScope v0.3.0 &middot; December 2026</div>
       <h1 class="paper-title">TokenScope: Zero-Weight Cryptographic Proofs of 30-Layer LLM Inference, Commit-and-Prove Receipts, and Router-Scale Verifiable Serving</h1>
