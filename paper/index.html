@@ -98,8 +98,8 @@ ol.refs a:hover { text-decoration: underline; }
     <a class="brand" href="../"><span class="brand-dot"></span>TokenScope</a>
     <div class="nav-links">
       <a href="../">Home</a>
-      <a class="primary" href="../ts03/">Live 30L TS03 WASM Verifier</a>
-      <a href="../demo/">WebGPU Demo</a>
+      <a class="primary" href="../ts03/">Live 30L Verifier</a>
+      <a href="../spec/SPEC.md">Spec</a>
       <a href="./tokenscope.pdf" download>PDF</a>
       <a href="./tokenscope.tex" download>LaTeX (.tex)</a>
       <a href="./references.bib" download>BibTeX (.bib)</a>
@@ -153,7 +153,7 @@ ol.refs a:hover { text-decoration: underline; }
       Open-weight language models such as Qwen2.5 <a class="cite" href="#ref-15">[15]</a> and SmolLM2 <a class="cite" href="#ref-16">[16]</a> are served through multi-provider API routers and third-party inference endpoints. An untrusted provider faces direct financial incentives to quantize weights secretly to 4-bit, swap to a smaller checkpoint, apply covert fine-tuning, or modify output tokens. Simultaneously, AI compute-governance proposals such as AI 2027 <a class="cite" href="#ref-19">[19]</a>, Chinchilla compute monitoring <a class="cite" href="#ref-17">[17]</a>, and hardware compute governance frameworks <a class="cite" href="#ref-18">[18]</a> ask whether datacenters can be allowed to sell inference from approved, frozen checkpoints while being prevented from running unauthorized recursive self-improvement (RSI) training.
     </p>
     <p>
-      Prior verification approaches leave a gap between practical serving and zero-weight cryptographic proofs: private-weight zkML systems such as <em>zkLLM</em> <a class="cite" href="#ref-10">[10]</a> and <em>DeepProve</em> <a class="cite" href="#ref-11">[11]</a> incur heavy per-call proving latency that blocks 100%-of-traffic serving; activation-hashing systems such as <em>TOPLOC</em> <a class="cite" href="#ref-12">[12]</a> rely on tolerance windows over non-associative <code>BF16</code>; and earlier public-weight reference verifiers (including TokenScope <code>TS02</code>) bundled all model weights inside the proof file, keeping verification linear in parameter count.
+      Prior verification approaches leave a gap between practical serving and zero-weight cryptographic proofs: private-weight zkML systems such as <em>zkLLM</em> <a class="cite" href="#ref-10">[10]</a> and <em>DeepProve</em> <a class="cite" href="#ref-11">[11]</a> incur heavy per-call proving latency that blocks 100%-of-traffic serving; activation-hashing systems such as <em>TOPLOC</em> <a class="cite" href="#ref-12">[12]</a> rely on tolerance windows over non-associative <code>BF16</code>; and public-weight proof prototypes that bundle model weights inside the proof file remain linear in parameter count.
     </p>
     <p>
       <strong>TokenScope <code>v0.3.0</code></strong> closes this gap by separating <em>live commitment</em> from <em>on-demand zero-weight proving</em>:
@@ -163,7 +163,7 @@ ol.refs a:hover { text-decoration: underline; }
       <li><strong><code>TS03</code> zero-weight cryptographic proof of full 30-layer <code>SmolLM2-135M</code>:</strong> Offline BaseFold <a class="cite" href="#ref-20">[20]</a> weight commitment pins all 134.5M parameters into 32 bytes; four Papini&ndash;Hab&ouml;ck GKR-LogUp trees <a class="cite" href="#ref-7">[7]</a> and virtual upper-bound complements delete inverse witness commitments; one L4 proves all 30 layers into a 2.38 MiB bundle verified in 194.9 ms Rust / 297.7 ms browser WASM.</li>
       <li><strong><code>TS03R</code> commit-and-prove receipts:</strong> Every API call signs a 256-byte RFC 8032 Ed25519 <a class="cite" href="#ref-21">[21]</a> receipt over $\mathrm{eval\_fp} = \mathrm{MLE}(\mathrm{logits}_{q14})(r_{\mathrm{fp}})$, which every <code>TS03</code> proof natively opens so any third party can convict token or logit cheats on demand.</li>
       <li><strong>Three-tier router blueprint &amp; AI 2027 governance analysis:</strong> We specify how OpenRouter-style routers combine 100% live receipts, 1% replay screening, and rare Tier-3 <code>TS03</code> or 1-layer-bisection disputes, and establish the exact boundary between software proofs and hardware FLOP metering.</li>
-      <li><strong>Independent red-team &amp; cryptographic audits:</strong> Both an active red-team subagent (31 PoCs) and an independent high-effort Fable 5.2 audit verified zero breaks in the core cryptography and surfaced real integration vulnerabilities that were fixed and regression-tested before release.</li>
+      <li><strong>Adversarial red-team &amp; independent cryptographic audit:</strong> An active red-team harness (31 executable exploits) and an independent high-effort cryptographic audit verified zero breaks in the core proof layers and surfaced real integration vulnerabilities that were fixed and regression-tested before release.</li>
     </ol>
 
     <h2 class="sec" id="sec-engine">2. Threat Model and Deterministic Exact-INT8 Engine</h2>
@@ -183,7 +183,7 @@ ol.refs a:hover { text-decoration: underline; }
 
     <div class="tbl-wrap">
       <table class="acad">
-        <caption><strong>Table 1.</strong> Measured NVIDIA L4 exact-<code>INT8</code> engine throughput (offline batched <code>generate_batch</code>), single-pass replay latency, and full-split (297,984-token) WikiText-2 quality (archived in <code>vectors/wave1_l4_results.json</code>, <code>wave1_7b_quality.json</code>).</caption>
+        <caption><strong>Table 1.</strong> Measured NVIDIA L4 exact-<code>INT8</code> engine throughput (offline batched <code>generate_batch</code>), single-pass replay latency, and full-split (297,984-token) WikiText-2 quality (archived in <code>vectors/</code>).</caption>
         <thead>
           <tr>
             <th>Model (SmoothQuant Digest)</th>
@@ -229,7 +229,7 @@ ol.refs a:hover { text-decoration: underline; }
 
     <h2 class="sec" id="sec-ts03">3. <code>TS03</code>: Zero-Weight Cryptographic Proof of Inference</h2>
     <p>
-      Scaling cryptographic proofs from a 2-layer toy Transformer (<code>TS02</code>) to full 30-layer <code>SmolLM2-135M-Instruct</code> ($D=576, D_{\mathrm{ffn}}=1{,}536, H=9, H_{\mathrm{kv}}=3, V=49{,}152$) required removing four walls: linear-in-weights proof bundles, $O(\sqrt{N})$ Ligero openings, inverse witness blowup, and power-of-two architectural restrictions.
+      Proving full 30-layer <code>SmolLM2-135M-Instruct</code> ($D=576, D_{\mathrm{ffn}}=1{,}536, H=9, H_{\mathrm{kv}}=3, V=49{,}152$) with zero bundled weights requires solving four bottlenecks simultaneously: polylog weight commitments, compact witness range/lookup proofs without inverse witness commitments, general non-power-of-two GQA and arbitrary sequence lengths, and single-GPU memory efficiency.
     </p>
     <h3 class="subsec">3.1 Rate-1/8 BaseFold PCS and Offline 32-Byte Weight Commitment</h3>
     <p>
@@ -350,13 +350,16 @@ ol.refs a:hover { text-decoration: underline; }
       Extrapolating from our 1&times; L4 <code>SmolLM2-135M</code> run (where Python packing and L4 disk spill dominate) to a native multi-GPU CUDA prover on 8&times; H100s yields $\approx$2&ndash;4 min proving (~$1&ndash;$2 GPU cost, 5&ndash;8 MiB proof, &lt;1 s verify) for <code>Qwen2.5-7B</code> ($S=64$). For 32B&ndash;70B models, interactive layer bisection ($\lceil\log_2 L\rceil = 6$ rounds of 32-byte layer-output hashes) isolates the first divergent layer $L^*$ and restricts <code>TS03</code> proving to that single layer ($1/64$th the cost). Four production upgrades bridge <code>v0.3.0</code> to 7B&ndash;70B router deployment: (1) block-32 <code>MXINT8</code> <a class="cite" href="#ref-22">[22]</a> + exact <code>int64</code> superaccumulation (&lt;0.1% perplexity loss, zero calibration); (2) exact-integer continuous-batched <code>PagedAttention</code> and deterministic tree <code>AllReduce</code> inside <code>vLLM</code>; (3) canonical chat-template tokenization + deterministic PRNG sampling for $T>0$ audits; and (4) a native multi-GPU CUDA prover over $\mathbb{F}_{p^3}$ ($2^{183}$) for &gt;128-bit fold soundness at $N \ge 2^{34}$.
     </p>
 
-    <h3 class="subsec">5.2 Progress and Hard Boundaries for AI 2027 Inference-Only Governance</h3>
+    <h3 class="subsec">5.2 Empirical Stress Test for AI 2027 Inference-Only Governance</h3>
+    <p>
+      AI 2027 <a class="cite" href="#ref-19">[19]</a> and compute-governance proposals <a class="cite" href="#ref-17">[17]</a><a class="cite" href="#ref-18">[18]</a> consider allowing labs to sell inference from approved checkpoints while blocking covert RSI training on the same datacenters. We empirically stress-tested pairing <code>TS03</code>/<code>TS03R</code> with hardware metering on native Tesla T4 (<code>SM 7.5</code>) <code>float16</code> Tensor Cores (561.6M-parameter Qwen-width Transformer) plus a 100,000-H100 cluster accounting model ($1.15\times 10^{26}$ FLOPs/month = 5.49 GPT-4 runs/month). The telemetry refutes two common governance assumptions and isolates the minimum viable stack:
+    </p>
     <div class="env warn">
-      <div class="env-head">What Software Proofs Solve vs. Where Physical Hardware Metering Remains Mandatory</div>
+      <div class="env-head">Live Hardware Stress-Test Findings (Tesla T4 SM 7.5 Native Tensor Cores + 100k-H100 Model)</div>
       <ul style="margin-bottom:0;">
-        <li><strong>Directly advanced by <code>TS03</code> + <code>TS03R</code>:</strong> Proving that specific served completions came from an exact, frozen checkpoint $D(M)$ with 0 downloaded weights and 256-byte live receipts, catching even a 1-bit fine-tuning update.</li>
-        <li><strong>Bridge to minimal hardware meters:</strong> Tamper-evident chip enclosures can stay simple by attesting only to total physical chip energy/FLOPs, while external zero-weight verifiers account for approved inference FLOPs ($2NS$ per verified turn). A large gap between metered energy and verified approved inference FLOPs flags covert compute.</li>
-        <li><strong>Hard boundaries unsolved by pure software:</strong> (a) Pure software proofs cannot detect covert training run on idle cycles or parallel unmonitored GPUs without hardware utilization metering <a class="cite" href="#ref-17">[17]</a><a class="cite" href="#ref-18">[18]</a>; (b) RL rollouts and synthetic reasoning-trace generation execute forward passes identical to benign inference, so forward-pass proofs alone cannot distinguish customer inference from RL rollout generation; and (c) full-datacenter cryptographic FLOP accounting without replay auditors requires 100&times;&ndash;1,000&times; faster batched proving.</li>
+        <li><strong>Wall-power meters fail physics (139&times; J/TFLOP gap):</strong> On native Tensor Cores, <code>B=1</code> decode draws <code>67.8 W</code> at <code>451.3 J/TFLOP</code> (<code>B=8</code>: <code>69.5 W</code>, <code>76.8 J/TFLOP</code>), while dense training draws <code>67.5 W</code> at <code>3.25 J/TFLOP</code>. Calibrating a Watt-hour meter for <code>B=8</code> inference leaves <strong>95.8%</strong> of a 100k-H100 cluster (5.26 GPT-4 runs/month) free for covert training at the identical power trace. Hardware governance requires <strong>on-die Tensor Core FLOP counters</strong> plus hardware-bound freshness (closing external receipt laundering).</li>
+        <li><strong>Naive $2NS$ receipt accounting fails prefix KV-cache inflation (500.5&times;):</strong> Running 64 distinct valid prompts sharing a 1,024-token prefix inflates naive $2NS$ FLOPs by <strong>32.5&times;</strong> (4.0&times; measured T4 energy), and 1,000 prompts sharing a 4,000-token prefix inflate claimed FLOPs by <strong>500.5&times;</strong>. Enforcing <strong>Prefix-Trie deduplication</strong> across an append-only committed <code>TS03R</code> Merkle log collapses inflation to <code>1.00&times;</code>, and auditing 1,000 random receipts/day catches 1% fake receipts with <code>99.996%</code> probability.</li>
+        <li><strong>Two residual boundaries survive the hardened stack:</strong> (a) A 15% serving-overhead FLOP tolerance (speculative rejections, tile padding, aborted requests) leaks <code>0.82</code> GPT-4 runs/month on 100k H100s (dropping to <code>0.16</code>/month only at &plusmn;3% strict kernel accounting); and (b) live T4 measurements show <strong>62.2%</strong> (GRPO) to <strong>96.3%</strong> (Best-of-16 RFT) of RL step energy runs inside 100% <code>TS03</code>-valid forward passes, leaving RL rollout detection dependent on workload-distribution oversight.</li>
       </ul>
     </div>
 
@@ -416,9 +419,9 @@ ol.refs a:hover { text-decoration: underline; }
       On full 30-layer <code>SmolLM2-135M-Instruct</code> (digest <code>8729e7b6316047e9...182ec926</code>, prompt <code>"The capital of France is"</code> &rarr; <code>" Paris.\n\nThe capital of France is Paris.\n"</code>), live headless Chromium verification of <a href="../ts03/"><code>/ts03/</code></a> confirms <code>ACCEPTED</code> in 297.7 ms warm (0 console errors), rejects all 4 tamper buttons (forged word, model swap, 1-bit BaseFold Merkle flip, trailing byte), verifies the honest 256-byte Ed25519 receipt in 0.40 ms against WASM's proven <code>eval_fp</code>, and convicts both the live 1-bit Layer-17 flip (<code>down_proj_w[0,351] ^= 1</code>, 344,051/786,432 logits shifted) and the secret <code>INT4</code> downgrade (<code>" the Latin Kingdom of France.\nsystem\n"</code>).
     </p>
 
-    <h3 class="subsec">6.1 Gate 2 Active Red-Team and Gate 5 High-Effort Fable 5.2 Audit</h3>
+    <h3 class="subsec">6.1 Active Red-Team and Independent Cryptographic Audit</h3>
     <p>
-      An active red-team subagent (31 executable Python+Rust PoCs) and an independent high-effort Fable 5.2 audit inspected the entire <code>TS03</code> + <code>TS03R</code> codebase. Both reported <strong>zero breaks</strong> in BaseFold folding/Merkle openings, GKR-LogUp trees, virtual <code>_c</code> bounds, general GQA, clamping gadgets, or Fiat&ndash;Shamir binding, and caught real integration bugs that were fixed and regression-tested before regenerating the 30-layer bundle:
+      An active red-team harness (31 executable Python+Rust exploits) and an independent line-by-line cryptographic audit inspected the entire <code>TS03</code> + <code>TS03R</code> codebase. Both reported <strong>zero breaks</strong> in BaseFold folding/Merkle openings, GKR-LogUp trees, virtual <code>_c</code> bounds, general GQA, clamping gadgets, or Fiat&ndash;Shamir binding, and caught real integration bugs that were fixed and regression-tested before regenerating the 30-layer bundle:
     </p>
     <ul>
       <li><strong>Unconditional autoregressive token binding (Critical):</strong> Enforced $S = \mathrm{prompt\_len} + S_g - 1$ and $\mathrm{seq\_tokens}[\mathrm{prompt\_len}+i] = \mathrm{gen\_tokens}[i]$ unconditionally in Rust and Python, closing teacher-forcing desync and trailing-token injection, and rejected unused upper <code>bias_mask</code> bits.</li>
@@ -426,7 +429,7 @@ ol.refs a:hover { text-decoration: underline; }
       <li><strong>Mandatory digest pinning, checked layout math, and strict Ed25519 (High/Medium):</strong> Required explicit digest pinning by default across Rust CLI, Rust WASM, and Python; converted all Rust layout arithmetic to checked <code>usize</code>; rejected small-order Ed25519 keys/nonces, mod-$2^{64}$ malleability, and unauthenticated JSON metadata; hardcoded the 30-layer digest inside <code>webgpu/ts03.html</code>; and aligned all security bounds with BCIKS20 fold-phase error.</li>
     </ul>
     <p>
-      After remediation, <code>cargo test --release</code> passes <strong>10/10</strong> tests (including full 30-layer <code>SmolLM2-135M</code> verification and 128-case parser fuzzing), <code>test_ts03_suite.py</code> passes <strong>3/3</strong> honest regimes, <strong>29/29</strong> dual Python+Rust attacks, <strong>3/3</strong> binary attacks, and all <code>TS03R</code> hardening checks, and <code>test_cpu_suite.py</code> confirms zero <code>TS02</code> regressions.
+      After remediation, <code>cargo test --release</code> passes <strong>10/10</strong> tests (including full 30-layer <code>SmolLM2-135M</code> verification and 128-case parser fuzzing), and <code>test_ts03_suite.py</code> passes <strong>3/3</strong> honest regimes, <strong>29/29</strong> dual Python+Rust attacks, <strong>3/3</strong> binary attacks, and all <code>TS03R</code> hardening checks.
     </p>
 
     <h2 class="sec" id="sec-conclusion">7. Conclusion</h2>

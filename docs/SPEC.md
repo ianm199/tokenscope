@@ -1,121 +1,102 @@
-# TokenScope Protocol Specification (`TS02` + Legacy `TS01`)
+# TokenScope Protocol Specification (`TS03` + `TS03R` + Deterministic Exact-`INT8` Engine)
 
-Status (`v0.2.0`):
-- **Sections 1–3 (Deterministic Exact-INT8 Arithmetic, 14-Bit Flash Attention, & Single-Pass Replay Auditing):** Sound (`0` soundness error under exact re-execution on public weights when the independent auditor holds the prompt, canonical tokenizer, chat template, and sampling parameters; `0`-bit parity verified across KV-cache decode `B=1..32`, single-pass causal prefill replay, CUDA kernels vs. pure-integer CPU reference, live single-sequence `vLLM 0.35.0`, and distinct GPU architectures NVIDIA Ada Lovelace L4 `SM 8.9` and Turing Tesla T4 `SM 7.5`).
-- **Section 4 (`TS02` Composed $\mathbb{F}_{p^2}$ + Ligero Merkle PCS Reference Protocol & Rust/WASM Verifier):** End-to-end composed proof protocol verified by both Python (`tokenscope/ts02_protocol.py`) and zero-dependency Rust (`crates/tokenscope-core/src/ts02.rs`, zero `unsafe` in verifier core; only 2 raw-pointer FFI `unsafe` blocks in `wasm.rs`). Binds every layer operation (embedding, `RMSNorm`, `ActQuant` with `|H| <= 127 * step` and unique round-half-away-from-zero tie-breaking, `QKV`/`O`/`Gate`/`Up`/`Down`/`lm_head` matmuls + `Q22` Scale-Bind, `RoPE`, 14-bit causal attention with bounded `t1`/`score`/`max_s` and unique tie-breaking, `SwiGLU`, and strict lowest-ID `Argmax`), hashes and opens all bundled public weights, proves all 3 Sound 2-Phase LogUp-PIOPs, and opens both rate-$1/8$ Reed-Solomon Ligero SHA-256 Merkle PCS commitments at fixed protocol constant `t = 128` column queries ($\ge 106$ provable bits under unique-decoding analysis; field-limited at $\approx 122$ bits under Johnson-bound proximity gaps). Currently implemented and benchmarked on a 2-layer synthetic reference Transformer (`D=16, D_ffn=32, H=2, H_kv=1, V=32, S=4`); because the `.ts02b` bundle ships all public weights, verifier work is linear in parameter count.
-- **Section 5 (Legacy `TS01` Experimental Uncomposed Prototype):** Retained only for backwards-compatible inspection of archived `v0.1` `.proof` vectors (rejected by default by `tokenscope-verify` unless `--allow-legacy-ts01` is passed); explicitly flagged `experimental_uncomposed` and **not sound against a custom malicious prover**.
+Version: `v0.3.0`
+
+This document specifies the four components of TokenScope:
+1. **Deterministic Exact-`INT8` Arithmetic** (`quant_engine.py`, `cuda_exact_ops.py`, `cpu_reference.py`)
+2. **`TS03` Zero-Weight Proof of Inference** (`ts03_*.py`, `crates/tokenscope-core/src/{basefold.rs,ts03.rs}`)
+3. **`TS03R` Commit-and-Prove Signed Receipts & Fraud Adjudication** (`ts03_receipt.py`)
+4. **Deterministic Single-Pass Replay Auditing** (`replay_auditor.py`)
 
 ---
 
-## 1. Deterministic Exact-INT8 Arithmetic (`tokenscope/quant_engine.py`, `tokenscope/cuda_exact_ops.py`, `tokenscope/cpu_reference.py`)
+## 1. Deterministic Exact-`INT8` Arithmetic
 
-Every transformer forward pass executes in associative integer arithmetic so autoregressive KV-cache decode (`B=1..32`), single-pass causal prefill replay, live `vLLM` serving, and distinct GPU architectures produce **`0`-bit identical `int32` logits**:
+Every Transformer forward pass executes in associative fixed-point integer arithmetic so autoregressive KV-cache decode (`B=1..32`), single-pass causal-prefill replay, pure-integer CPU execution, live single-sequence `vLLM 0.35.0`, and distinct GPU microarchitectures (verified `0`-bit identical across NVIDIA Ada Lovelace L4 `SM 8.9` and Turing Tesla T4 `SM 7.5`) produce identical `int32` logits:
 
-- **Residual stream:** `Q14` signed `int32` (`Q_BITS = 14`, `Q_SCALE = 16384`).
-- **Activation quantization (per-token row, `quantize_act_per_token_q14`):**
+- **Residual stream:** Signed `Q14` `int32` (`Q_BITS = 14`, `Q_SCALE = 16384`).
+- **Per-token activation quantization (`quantize_act_per_token_q14`):**
   - `amax = max_j |x[i, j]|`, `step_x = max(1, (amax + 126) // 127)`.
   - `half = step_x // 2`; `num = x + half` if `x >= 0` else `x - half`.
   - `x_i8[i, j] = clamp(trunc_div(num, step_x), -127, 127)` (unique round-half-away-from-zero).
-- **Weight quantization (per-output-channel, canonical offline public, `quantize_weight_per_channel`):**
-  - Executed in canonical CPU IEEE-754 `float64` (`double`) to guarantee `0`-bit identical `W_i8` and `mult_w_q22` across CPU, NVIDIA L4 (`SM 8.9`), NVIDIA T4 (`SM 7.5`), and `vLLM` loaders regardless of CUDA `float32` reciprocal optimizations:
+- **Per-output-channel offline weight quantization (`quantize_weight_per_channel`):**
+  - Executed in canonical CPU IEEE-754 `float64` (eliminating CUDA `float32` reciprocal rounding drift):
   - `amax = clamp(max_k |W[n, k]|, min=1e-7)`, `sc = amax / 127.0`.
-  - `W_i8[n, k] = clamp(round(W[n, k] / sc), -127, 127)`.
-  - Public `Q22` multiplier (`SHIFT_W = 22`): `mult_w_q22[n] = clamp(round(sc * 2^22), 1, 2^30 - 1)`.
-  - Public bias (when present): `b_q14[n] = round(b[n] * 2^14)`.
-- **Zero-Runtime-Cost SmoothQuant Folding (`tokenscope/smoothquant.py`):**
-  - Migrates activation outliers into adjacent weights offline prior to quantization across `in_norm -> qkv`, `post_norm -> gate/up`, `up -> down`, `final_norm -> lm_head` (untied when needed), and optionally GQA-grouped `v -> o`. Adds `0` runtime operations and commits the folded integer weights directly into `model_digest` (reproducible via `tokenscope-verify-gpu --smoothquant`).
-- **Exact Linear Layer (`M x K` by `N x K`):**
-  - Integer accumulator: `acc_i32[m, n] = sum_k int32(x_i8[m, k]) * int32(W_i8[n, k])`.
-  - Requantization (`Q22` right-shift with half-up bias):
-    - `prod[m, n] = int64(acc_i32[m, n]) * int64(step_x[m]) * int64(mult_w_q22[n])`
-    - `y_q14[m, n] = int32((prod[m, n] + 2^21) >> 22) + b_q14[n]`.
-  - All 9 fused CuPy/NVRTC `__global__` kernels in `tokenscope/cuda_exact_ops.py` are verified `0`-bit identical to pure-integer `cpu_reference.py` (`scripts/run_v02_gpu_verification.py`).
-- **Exact 14-Bit Flash-Style `O(S)` Integer Attention (`fused_exact_flash_attn` / `fused_exact_flash_attn_q4`):**
-  - `qk_i32[h, sq, sk] = sum_d q_i8[sq, h, d] * k_i8[sk, h//gqa, d]` (exact integer dot product).
+  - `W_i8[n, k] = clamp(round(W[n, k] / sc), -127, 127)` (`int8`, range `[-128, 127]`).
+  - `mult_w_q22[n] = clamp(round(sc * 2^22), 1, 2^30 - 1)` (`SHIFT_W = 22`).
+  - Optional bias: `b_q14[n] = round(b[n] * 2^14)`.
+- **Exact linear layer (`M x K` by `N x K`):**
+  - `acc_i32[m, n] = sum_k int32(x_i8[m, k]) * int32(W_i8[n, k])` (no `int32` overflow for `K <= 131,072`).
+  - `y_q14[m, n] = int32(((int64(acc_i32[m, n]) * step_x[m] * mult_w_q22[n]) + 2^21) >> 22) + b_q14[n]`.
+- **14-bit Flash-style $O(S)$ causal integer attention:**
+  - `qk_i32[h, sq, sk] = sum_d q_i8[sq, h, d] * k_i8[sk, h // gqa, d]`.
   - `t1 = (qk_i32 * q_step * k_step) >> 16`, `score = (t1 * inv_sqrt_hd_q14) >> 14`.
-  - `max_s = max_{sk <= sq} score`, `diff = clamp(max_s - score, 0, 65535)`, `w = exp_q14[diff]` (full 14-bit `0..16384` weights).
-  - `denom = max(1, sum_{sk <= sq} w)`, `acc_v = sum_{sk <= sq} w * v_q14[sk, h//gqa, d]`.
-  - `attn_out = round_half_away(acc_v / denom)` (`int32`).
-  - Streams keys/values in `O(1)` shared memory per query (`O(S)` HBM total, zero `O(S^2)` attention matrix materialization), supporting contexts up to `S = 8,192+` on 24 GB GPUs.
-- **Canonical 65,536-Entry Public Lookup Tables & Decimal RoPE (`tokenscope/canonical_luts.py`, `tokenscope/data/canonical_luts_ts02.zlib`):**
-  - Generated via 40-digit Python `decimal.Decimal` (`ROUND_HALF_EVEN`) with zero `libm` dependency, shipped as a 188.8 KB zlib asset verified on load against pinned SHA-256 digests in both Python and Rust (`crates/tokenscope-core/src/ts02.rs`):
+  - `max_s = max_{sk <= sq} score`, `diff = clamp(max_s - score, 0, 65535)`, `w = exp_q14[diff]`.
+  - `denom = max(1, sum_{sk <= sq} w)`, `attn_out = round_half_away(sum_{sk <= sq} w * v_q14 / denom)`.
+- **Canonical 40-digit `Decimal` LUTs & RoPE (`canonical_luts.py`):**
+  - Generated with zero `libm` dependency (`canonical_luts_ts02.zlib`, `188.8 KB`) and checked against pinned SHA-256 digests in Python and Rust:
     - `inv_rms_q14`: `7e0edc9b787f5c9563d31900c3f17698d775157333646329bbbd7ced785f1c44`
     - `silu_q9`: `a348deee58c8e70f605a1d1e0593bf2ee3e40157bf01ced0fd3c75ef88463460`
     - `exp_q14`: `9fbfa4dd3f99381e306e9a9c070a8133a581112fd745c1aa9fd1b9f4f7f89475`
     - `id_u16`: `4a35a59aabf394adb1d83cda6d3c2e799553e35ba7e4ee55537c8add209532a7`
-- **Full Model Parameter Digest (`model_digest`):**
-  - Single running `SHA-256` over architecture header (`TS02:n_layers:D:D_ffn:H:H_kv:vocab:SHIFT_W:rope_theta`; fixed `rope_theta = 1000000.0` in the `TS02B` wire format), all 4 LUTs, canonical `cos_q14[:min(1024, max_seq_len)]`, `sin_q14[:min(1024, max_seq_len)]`, `embed_q14`, every layer's `in_ln_gamma`, `post_ln_gamma`, `{proj}_w`, `{proj}_mw`, bias presence byte + `{proj}_b`, `final_ln_gamma`, `lm_head_w`, and `lm_head_mw`.
 
 ---
 
-## 2. Deterministic Token Sampling (`sample_deterministic_i32`)
+## 2. `TS03` Zero-Weight Proof of Inference
 
-- **Greedy (`temp_q10 == 0`):** `argmax(logits_row_q14)` (lowest index breaks ties deterministically).
-- **Seeded Non-Greedy (`temp_q10 > 0`, `top_p_q14 in (0, 16384]`):**
-  1. Widen logits to `int64` before differencing: `diff_q12 = clamp(((max_l_i64 - logits_i64) * 256) // temp_q10, 0, 65535)`.
-  2. `weights = exp_q14[diff_q12]` (`int64`).
-  3. If `0 < top_p_q14 < 16384`: stable descending sort of `weights`, keep smallest prefix with cumulative mass `>= ceil(total * top_p_q14 / 16384)`.
-  4. Draw `u64 = u64_le(SHA256(b"TS01-SAMPLE:" || client_seed || u32_le(step_idx))[0..8])`.
-  5. Select token at `searchsorted(cumsum(weights), u64 % total_mass, right=True)`.
+### 2.1 Field, Transcript & BaseFold PCS (`ts03_basefold.py`, `basefold.rs`)
+- **Field:** Prime $p = 2^{61} - 1$ (`M61`) and quadratic extension $\mathbb{F}_{p^2} = \mathbb{F}_p[u]/(u^2 + 1)$ ($|\mathbb{F}_{p^2}| \approx 2^{122}$, exact $2^{62}$-th roots of unity via canonical `ROOT_2_62 = (1649274078120318132, 1985410294053884626)`). Non-canonical elements ($\ge p$ or $< 0$) are rejected everywhere in Python and Rust.
+- **Rate-`1/8` BaseFold PCS (Zeilberger–Chen–Fisch, CRYPTO '24):**
+  - Base witness arenas live in $\mathbb{F}_p$ (`8 B/elem`) and encode via bit-reversed Radix-2 NTT with `BASEFOLD_BLOWUP = 8`.
+  - All $K$ multilinear evaluation claims batch in $O(N)$ via local-slice `eq` scattering and fold via interleaved MSB-first degree-2 Sumcheck directly inside the FRI folding loop.
+  - Coset Merkle trees group `8` evaluations per leaf (`BASEFOLD_FOLD_LOG = 3`, leaf hash `TS03-BF-LEAF:` + `u32_le(coset_idx)`, node hash `TS03-BF-NODE:`) with deduplicated bottom-up SHA-256 multi-proofs (`BASEFOLD_MIN_STOP_LOG = 4`).
+  - **Fixed query count & BCIKS20 soundness:** `BASEFOLD_NUM_QUERIES = 128` at rate $\rho = 1/8$ gives $\approx 106$-bit query soundness in the unique-decoding regime ($\delta = 7/16$, $-128 \log_2(9/16) = 106.25$ bits) and $\approx 85$-bit provable BCIKS20 fold-phase soundness at $N = 2^{29}$ ($8N = 2^{32}$) over $|\mathbb{F}_{p^2}| = 2^{122}$.
+- **Domain-separated Fiat–Shamir transcript:** Initialized with `TOKENSCOPE-TS03-M2-BASEFOLD`, absorbing `computed_digest`, `weight_root`, architecture header, `seq_tokens`, `gen_tokens`, `claimed_max`, and `root_main` before squeezing any challenge.
+
+### 2.2 Offline 32-Byte Public Weight Commitment (`ts03_weights.py`)
+- All public weights (`embed_q14`, `cos_q14`, `sin_q14`, every layer's `in_ln_gamma`, `post_ln_gamma`, `{q,k,v,o,gate,up,down}_proj_{w,mw,b}`, `final_ln_gamma`, `lm_head_{w,mw}`) are range-validated before `M61` packing (rejecting out-of-range values rather than wrapping mod $p$), packed into a deterministic power-of-two weight arena `WGT`, and committed once offline via BaseFold to `weight_root` (`32 B`).
+- Canonical 32-byte pinned digest:
+  `model_weight_digest = SHA256("TS03-WEIGHT-COMMIT:" || arch_32B || weight_root)`
+  where `arch_32B = u32_le[n_layers, D, D_ffn, H, H_kv, vocab_size, rope_max_pos, bias_mask]`.
+- Every `TS03B` proof bundle contains **0 bytes of model weights**. Both Rust (`verify_ts03_bundle`, CLI, WASM) and Python (`verify_ts03_inference`) **require an explicit pinned `expected_weight_digest` by default** (unpinned verification is rejected with `expected_weight_digest_required`).
+
+### 2.3 Witness Compression: GKR-LogUp & Virtual Upper Bounds (`ts03_gkr_logup.py`, `ts03_layout.py`)
+- **Zero inverse witness (`W_inv` eliminated):** Four Papini–Haböck projective rational-sum GKR binary trees (`gkr:u16`, `gkr:u16c`, `gkr:silu`, `gkr:exp`) prove $\sum_x 1/(\beta - (k(x) + \alpha v(x))) = \sum_t M(t)/(\beta - (t + \alpha T[t]))$ with explicit non-zero root-denominator checks (`q_root != 0`).
+- **Virtual `_c` complements:** Upper-bound range checks $x \in [0, B_s]$ per witness slice $s$ are proved without storing $B_s - x$ in `MAIN`. Tree `gkr:u16c` opens `U16_POOL` virtually via the closed-form bound multilinear extension `eval_u16_bounds_mle(u16_inner, u16_bounds, pt) - v`, forcing `0` on unused pool padding.
+
+### 2.4 Full Transformer Algebraic Constraints (`ts03_protocol.py`, `ts03.rs`)
+- **Header & unconditional autoregression:** Enforces `1 <= n_layers <= 256`, `D >= 2`, `D_ffn >= 2`, `1 <= H <= 128`, `H_kv >= 1`, `vocab >= 2`, `hd >= 2` pow2, `D % H == 0`, `H % H_kv == 0`, `rmp >= 2` pow2, `bias_mask & ~0x7F == 0`, `2 <= S <= rmp`, `S == prompt_len + Sg - 1`, and unconditionally `seq_tokens[prompt_len + i] == gen_tokens[i]` for all `0 <= i < Sg - 1`. All Rust arena layout calculations use checked `usize` arithmetic (`checked_mul`, `checked_add`, `checked_next_power_of_two`).
+- **Linear + Scale-Bind with arbitrary `S`:** `Y_i32 = X_i8 @ W^T` + degree-4 Zerocheck for `Q22` requantization with rank-1 valid-row bias binding `b_mat[:S, :]` via `eval_lt_const(r_s, S)` so padded rows `s >= S` stay exact zero.
+- **ActQuant (`2D` `(S_p, H_p)` layout):** Enforces `x_i8 in [-127..127]`, `|H| <= 127 * step`, unique round-half-away-from-zero tie-breaking via boolean sign `s_neg`, minimal `step` via `imax`, and 2-limb bounds (`|H| < 2^30`, `step <= 2^24`).
+- **RMSNorm, RoPE, General GQA Attention & Clamping:**
+  - `RMSNorm`: `4 * h_q12 + r_q12 == res`, degree-3 `sum_sq` Sumcheck, exact boolean-point `inv_rms_q14` lookup check, bounded `normed` and `out_q14`.
+  - `RoPE`: Half-swap identity + degree-3 Zerocheck opening pre-committed `cos_q14` and `sin_q14`.
+  - `General GQA (H / H_kv = gqa, arbitrary integer)`: Degree-2 grouped QK and PV Sumchecks plus `sc1_kst_kv` KV-head step binding (verified on `SmolLM2-135M` `H=9, H_kv=3, gqa=3`).
+  - `Causal Softmax Clamping`: Closed-form $O(\log H + \log S)$ causal mask MLE + boolean clamping gadget (`ed_clamped`, `ed_ov_lo/hi`) proving `exp_diff = min(mask * (max_s - score), 65535)` bit-for-bit identically to runtime clamping, followed by exact division Zerocheck with unique tie-breaking.
+- **SwiGLU, Residuals, Strict Argmax & Embedded `eval_fp`:**
+  - `gate -> silu_idx` bit-shift link, cross-layer `silu_link`/`exp_link` pool bindings, SwiGLU Zerocheck, residual additions, and strict lowest-ID argmax gap checks.
+  - **Embedded `eval_fp` claim:** Derives $r_{\mathrm{fp}} = r_v \parallel r_s$ from `TS02Transcript(b"TOKENSCOPE-TS03-RECEIPT-FP")` over `(computed_digest, prompt_tokens, gen_tokens, (S, V))`, absorbs `eval_fp`, appends `("lm_head:y_q14", r_fp, eval_fp)` into `bf:main`, and outputs the verified `eval_fp` in `Ts03VerifyResult`, CLI JSON, and WASM JSON.
+
+### 2.5 Wire Format (`TS03B`, `ts03_codec.py`)
+Little-endian binary bundle starting with magic `b"TS03B\x00\x00\x01"`, containing: 32-byte `arch`, `weight_root` (`32 B`), `model_weight_digest` (`32 B`), token header, `root_main` (`32 B`), embedding/layer/norm/lm_head/argmax/LUT-link transcripts, 4 GKR-LogUp proofs, `eval_fp` (`16 B`), and both BaseFold openings (`op_main`, `op_wgt`). Zero trailing bytes permitted.
 
 ---
 
-## 3. Sound Deterministic Replay Auditing (`tokenscope/replay_auditor.py`)
+## 3. `TS03R` Commit-and-Prove Receipts & Fraud Adjudication (`ts03_receipt.py`)
 
-**Precondition:** The independent auditor holds the public model `M`, the client's raw prompt text, the canonical tokenizer, the chat template, and the requested sampling parameters (`client_seed`, `temp_q10`, `top_p_q14`, `max_new_tokens`, `eos_token_id`), and re-tokenizes the prompt locally before auditing the provider's returned `gen_tokens` and `finish_reason`. (`POST /v1/audit/replay` on `tokenscope/server.py` is strictly a local self-test/debug route.)
+- **Serving payload (`MAGIC_TS03R = b"TS03R\x00\x00\x01"`):** Canonical little-endian bytes `(magic, model_weight_digest_32B, prompt_sha256_32B, prompt_len_u32, gen_len_u32, gen_tokens_i32[], sampling_seed_u64, eval_fp_2xu64, timestamp_ms_u64)` signed with RFC 8032 Ed25519 (`256 B` wire size for 12 generated tokens; interoperable with browser WebCrypto `crypto.subtle.verify("Ed25519", ...)`).
+- **Strict verification (`verify_signed_receipt`):** Requires pinned `expected_weight_digest` and `expected_pubkey_hex`; rejects identity and all 8-torsion Ed25519 public keys and nonces (`[8]P == O`); enforces canonical `0 <= sampling_seed, timestamp_ms < 2^64`, `0 <= eval_fp < P`, and exact parity of `prompt_len`, `prompt_sha256`, and `eval_fp_str`.
+- **Self-contained fraud adjudicator (`verify_fraud_proof_against_receipt`):** Verifies the signed receipt against pinned digest and provider pubkey, decodes and executes the real `TS03` verifier on the challenger's `.ts03b` bundle against pinned digest and prompt, enforces equal completion lengths `len(rcpt_gen) == len(proof_gen)`, and convicts when greedy `gen_tokens` disagree (`sampling_seed == 0`) or when matching tokens carry `receipt.eval_fp != verified_proof.eval_fp`.
+
+---
+
+## 4. Deterministic Single-Pass Replay Auditing (`replay_auditor.py`)
 
 Given public model `M`, `(prompt_tokens, gen_tokens)`, optional `(client_seed, temp_q10, top_p_q14)`, and optional `(eos_token_id, max_new_tokens, claimed_finish_reason)`:
-1. Validate `claimed_finish_reason in (None, "stop", "length")`, require `max_new_tokens` whenever `claimed_finish_reason == "length"`, validate every prompt and generated token is in `[0, vocab_size)`, and enforce EOS & early-truncation rules (rejecting continued generation past EOS, `finish_reason="stop"` without EOS, `finish_reason="length"` on EOS, and premature truncation `len(gen_tokens) < max_new_tokens` without EOS).
-2. Run one parallel causal-prefill pass `M.forward_fused_prefill(prompt_tokens + gen_tokens[:-1], logits_start=len(prompt_tokens) - 1)` (computing `lm_head` only over generated positions in 512-row chunks).
-3. For every `g in 0..len(gen_tokens)-1`, evaluate `sample_deterministic_i32` on `gen_logits[g]` and assert exact equality with `gen_tokens[g]`.
-4. **Guarantee:** `0` soundness error on token equality, `0%` provider proving work, `0` proof bytes.
+1. Validate token ranges, EOS termination, and truncation bounds.
+2. Execute one parallel causal-prefill pass `M.forward_fused_prefill(prompt_tokens + gen_tokens[:-1], logits_start=len(prompt_tokens) - 1)`.
+3. Evaluate deterministic `sample_deterministic_i32` (greedy `argmax` or `SHA-256`-counter integer nucleus sampling) and assert exact equality on every generated token (`0` soundness error, `0%` provider proving work).
 
 ---
 
-## 4. Composed `TS02` Reference Protocol (`tokenscope/ts02_*.py`, `crates/tokenscope-core/src/ts02.rs`)
-
-### 4.1 Quadratic Extension Field & Radix-2 NTT (`ts02_field.py`, `fp2.rs`)
-- Base prime $p = 2^{61} - 1 \equiv 3 \pmod 4$. Quadratic extension $\mathbb{F}_{p^2} = \mathbb{F}_p[u]/(u^2 + 1)$ gives $|\mathbb{F}_{p^2}| = p^2 \approx 2^{122}$ ($\approx 122$-bit field size for Schwartz–Zippel and Sumcheck rounds).
-- Group order $|\mathbb{F}_{p^2}^\times| = (2^{61}-1)^2 - 1 = 2^{62} \cdot (2^{60} - 1)$ supplies exact Radix-2 NTT roots of unity up to $2^{62}$ using canonical primitive $2^{62}$-th root `ROOT_2_62 = (1649274078120318132, 1985410294053884626)`.
-- Non-canonical field elements ($\ge p$) are rejected in every deserialized round, final evaluation, direct claim value, and PCS element in both Python and Rust.
-
-### 4.2 Reed-Solomon Ligero SHA-256 Merkle PCS (`ts02_pcs.py`, `fp2.rs`)
-- Witness arena of size $N = m \cdot n$ (both powers of 2) is encoded row-wise via rate-$\rho = 1/8$ Radix-2 NTT (`RS_BLOWUP = 8`) and column-hashed into a domain-separated SHA-256 Merkle tree (`TS02-LEAF:` + `u32_le(col_idx)`, `TS02-NODE:`) with strict path depth verification (`len(path) == log2(8 * n)`).
-- K-to-1 batching reduces all $K$ multilinear claims $\{(r_k, v_k)\}$ to one evaluation $(r^*, w^*)$ via a degree-2 Sumcheck over $\mathbb{F}_{p^2}$; the verifier independently recomputes $g^* = \sum_k \gamma_k \cdot \text{eq}(r_k, r^*)$ and checks $m \cdot n = \text{expected\_arena\_total}$ and `w_prox`/`w_eval` lengths before allocating buffers.
-- **Fixed Query Count & Soundness:** Both Python and Rust enforce the fixed protocol constant `PCS_NUM_QUERIES = 128` (absorbed into the transcript before squeezing column indices) over the Ligero-style rate-$\rho = 1/8$ Reed–Solomon column commitment (Ames et al., CCS '17):
-  - **Provable unique-decoding proximity-gap soundness (BCIKS20, FOCS '20):** Up to the unique-decoding radius $\delta = (1 - \rho)/2 = 7/16$, acceptance probability per query is at most $1 - 7/16 = 9/16$, yielding $-128 \log_2(9/16) = 106.25$ provable bits ($\ge 106$ bits).
-  - **Johnson-bound proximity-gap soundness (BCIKS20, FOCS '20):** Up to $\delta_J = 1 - \sqrt{\rho} = 1 - 1/\sqrt{8} \approx 0.6464$, the query term is $(1/\sqrt{8})^{128} = 2^{-192}$, so soundness is limited by the $\mathbb{F}_{p^2}$ field size ($\approx 122$ bits minus $\log_2$ of protocol degree and rounds).
-
-### 4.3 Sound 2-Phase LogUp-PIOP (`ts02_sumcheck.py`, `ts02.rs`)
-- **Phase 1:** Commit all witness arrays (including `U16_POOL`, `silu_q_*`, `exp_q_*`, and multiplicity histograms `m_u16`, `m_silu`, `m_exp`) in `root_main`, absorb `root_main`, then squeeze $(\alpha, \beta)$ for all three tables.
-- **Phase 2:** Commit inverse witness arrays (`hw_*`, `ht_*`) in `root_inv` (rejecting zero denominators explicitly via `ZeroDivisionError`), then prove:
-  1. $\sum_x H_w(x) = \sum_t H_t(t)$ via two degree-1 Sumchecks,
-  2. $H_w(x) \cdot (\beta - (k(x) + \alpha v(x))) - 1 = 0$ via degree-3 Zerocheck,
-  3. $H_t(t) \cdot (\beta - (t + \alpha T[t])) - M(t) = 0$ via degree-3 Zerocheck opening the public table $T$.
-
-### 4.4 Composed Transformer Constraints & Domain Scope
-Every intermediate tensor is committed in `W_main` and algebraically linked end-to-end with bounded limbs to preclude `M61` modular wraparound:
-- **Header, Sequence Length & Autoregression:** Enforces power-of-two sequence length `2 <= S <= 1024`, `Sg >= 1`, `prompt_len >= 1`, `prompt_len - 1 + Sg <= S`, `0 <= tok < vocab`, `hd >= 2` power-of-2, `gqa` power-of-2, `claimed_max` in `int32`, and `seq_tokens[prompt_len + i] == gen_tokens[i]` for `0 <= i < Sg - 1`.
-- **LUT-Domain Scope (vs. Runtime Clamping):** `TS02` proves traces whose attention differences (`max_s - score`), `SiLU` inputs, and positive attention denominators stay inside the unclamped 16-bit LUT domain. The runtime GPU engine clamps extreme outliers outside `[0, 65535]`; proving traces that trigger outlier clamping requires additional clamping gadgets (deferred to `v0.4`).
-- **Embedding:** Direct public MLE opening of `embed_q14[seq_tokens]` bound to `res_0`.
-- **RMSNorm:** `4 * h_q12 + r_q12 == res` with `r_q12 in [0..3]` and 2-limb `h_q12 in [-2^23, 2^23 - 1]` (guaranteeing `sum_d h_q12^2 < 2^60 < P` for `D <= 16,384`); degree-3 Sumcheck for `sum_sq`; exact $O(S)$ boolean-point `sum_sq -> inv_rms` verification against `inv_rms_q14`; degree-3 Zerochecks for `normed` (range-checked to `[-2^30, 2^30 - 1]` via 2 `U16` limbs) and `out_q14` opening public `gamma_q14`.
-- **ActQuant:** `x_i8 in [-127..127]`, `step in [1..32768]`, boolean sign `s_neg in {0,1}` with `sgn = 1 - 2*s_neg` and `abs_h = sgn * H in [0, 2^24)`, `127 * step - abs_h >= 0` (`|H| <= 127 * step`), unique round-half-away-from-zero bounds `step - s_neg + 2*qrem >= 0` and `step - 1 + s_neg - 2*qrem >= 0`, degree-3 Zerocheck `H - qrem == x_i8 * step`, and boolean-point `imax` witness proving minimal `step`.
-- **Linear + Scale-Bind:** `Y_i32 = X_i8 @ W_pub^T` opening public `W_pub`; degree-4 Zerocheck for `Q22` requantization opening public `mult_w` and `bias` with `y_q14 in [-2^30, 2^30 - 1]` and `rem in [0, 2^22 - 1]`.
-- **RoPE:** Exact half-swap linear relation + degree-3 Zerocheck opening public `cos_q14` and `sin_q14`.
-- **14-Bit Causal Attention:** `qaq`/`kaq` ActQuant -> `qk_i32` Sumcheck -> `t1` degree-4 Zerocheck with 2-limb `t1 in [-2^30, 2^30 - 1]` -> `score` linear check with 2-limb `score in [-2^30, 2^30 - 1]` -> zero-allocation $O(\log H + \log S)$ closed-form causal mask MLE `M[h,sq,sk] = 1[h < H and sq < S and sk <= sq]` -> causal `k_argmax <= sq` openings with `max_s in [-2^30, 2^30)` -> `denom` Sumcheck -> `acc_v` Sumcheck -> exact division Zerocheck with sign bit `s_neg_a` and unique round-half-away-from-zero `r_attn` bounds.
-- **SwiGLU & Residuals:** Exact `gate -> silu_idx` bit-shift link, cross-pool `silu_link`/`exp_link` bindings (`len == n_layers`), SwiGLU degree-3 Zerocheck, and residual additions `res_l + o_proj == res_mid`, `res_mid + down_proj == res_{l+1}`.
-- **Strict Lowest-ID Argmax:** Boolean-point openings `lm_head:y_q14[g0 + i, gen_tokens[i]] == claimed_max[i]` + gap decomposition `claimed_max[i] - logit[g0 + i, v] - 1[v < gen_tokens[i]] in [0, 2^30)`.
-
-### 4.5 Wire Format (`TS02B`, `ts02_codec.py`)
-Self-contained little-endian bundle starting with magic `b"TS02B\x00\x00\x01"`, containing all public model parameters followed by the proof transcript and both Ligero PCS openings. Both native Rust (`tokenscope-verify --expected-digest <hex>`) and browser WASM (`ts_verify_ts02_bundle_with_digest`) recompute `model_digest` from the bundled public parameters, check it against the pinned expected digest, and verify all claims.
-
-On the reference 2-layer synthetic Transformer (`D=16, D_ffn=32, H=2, H_kv=1, V=32, S=4`, `vectors/honest_2layer_ts02.ts02b`, generated by `scripts/generate_ts02_vector.py`):
-- **Claims verified:** `1,043` main claims + `12` inverse claims (`t = 128` PCS queries).
-- **Bundle size:** `1,299,545` B (`1,269.1 KB`) = `13,218` B (`12.9 KB`) public weights + `1,286,327` B (`1,256.2 KB`) proof payload.
-- **Timing:** `33.9 s` Python CPU prover; `21.7 ms` native Rust CLI; `33.6 ms` WASM (`243.1 KB` binary).
-
----
-
-## 5. Legacy Experimental `TS01` Prototype (`prover.py`, `verifier.py`, `ts01.rs`)
-
-Retained solely for historical comparison with archived `v0.1` proofs (`vectors/honest_1.5b.proof`, `vectors/cheat_last_token_1.5b.proof`). `TS01` lacks backward algebraic composition and accepts a crafted all-zero proof (`test_known_ts01_uncomposed_all_zero_forgery`). `tokenscope-verify` rejects legacy `TS01` files by default (exit code `3`) unless `--allow-legacy-ts01` is explicitly supplied. Production deployments MUST use deterministic replay auditing (Section 3) or composed `TS02` (Section 4).
+*Note on archived test fixtures:* Earlier reference formats (`TS02B` Ligero linear-in-weights verifier and `TS01` experimental uncomposed parser) remain in `crates/tokenscope-core/src/{ts02.rs,ts01.rs}` strictly for regression coverage (`test_cpu_suite.py`, `cargo test --release`); `TS01` is rejected by default by `tokenscope-verify`.

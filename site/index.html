@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TokenScope — Deterministic Exact-INT8 LLM Replay Auditing &amp; TS02 Verifier</title>
-<meta name="description" content="0-bit batch-invariant and cross-GPU deterministic exact-INT8 LLM serving (114–1,777 tok/s 1.5B, 31.6–340.5 tok/s 7B on L4), 17.7–42.9 ms sound replay at S=64, live single-sequence vLLM 0.35.0 parity, and a compiled 243 KB Rust/WASM TS02 reference verifier.">
+<title>TokenScope — Cryptographic Proof of LLM Inference</title>
+<meta name="description" content="Verify all 30 layers of SmolLM2-135M-Instruct (134.5M params) in 298 ms in browser WebAssembly from a 2.38 MiB zero-weight proof, pair every API call with a 256-byte Ed25519 receipt, and audit 7B models via 0-bit deterministic replay.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://ianm199.github.io/tokenscope/">
-<meta property="og:title" content="TokenScope v0.2.0 — Deterministic Exact-INT8 LLM Replay Auditing &amp; TS02 Verifier">
-<meta property="og:description" content="0-bit L4 == T4 == CPU == B=1..32 parity, 17.7–42.9 ms sound replay (S=64), 21/21 output-altering red-team catches across 3 prompts, live vLLM 0.35.0 parity, and a 33.6 ms browser Rust/WASM TS02 reference verifier (t=128 queries, >=106 provable bits).">
+<meta property="og:title" content="TokenScope — Zero-Weight Cryptographic Proof of 30-Layer LLM Inference">
+<meta property="og:description" content="2.38 MiB proof (0 bytes of bundled weights) verifies all 30 layers of SmolLM2-135M-Instruct in 298 ms in browser WASM against one 32-byte digest, paired with 256-byte Ed25519 commit-and-prove receipts and 0-bit deterministic 7B replay.">
 <meta property="og:image" content="https://ianm199.github.io/tokenscope/og-card.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="TokenScope v0.2.0 — Deterministic Exact-INT8 LLM Replay Auditing &amp; TS02 Verifier">
-<meta name="twitter:description" content="0-bit cross-GPU exact-INT8 serving, live vLLM 0.35.0 parity, 17.7–42.9 ms sound replay (S=64), and a compiled 243 KB browser Rust/WASM TS02 reference verifier.">
+<meta name="twitter:title" content="TokenScope — Zero-Weight Cryptographic Proof of 30-Layer LLM Inference">
+<meta name="twitter:description" content="Verify full 30-layer SmolLM2-135M inference live in your browser in 298 ms with zero downloaded model weights, plus 256-byte Ed25519 receipts catching 1-bit Layer-17 edits and INT4 downgrades.">
 <meta name="twitter:image" content="https://ianm199.github.io/tokenscope/og-card.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
@@ -37,12 +37,14 @@ nav { display: flex; align-items: center; justify-content: space-between; gap: 1
 .logo-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
 .nav-links { display: flex; gap: 10px; flex-wrap: wrap; }
 .nav-links a { font: 500 13px var(--mono); color: var(--muted); text-decoration: none; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); }
-.nav-links a:hover { color: var(--fg); border-color: var(--accent); }
+.nav-links a:hover, .nav-links a.primary { color: var(--fg); border-color: var(--accent); }
+.nav-links a.primary { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 
 .hero { display: flex; flex-direction: column; gap: 14px; }
 .eyebrow { font: 600 11.5px var(--mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
-h1 { font: 700 clamp(1.9rem, 4vw, 2.7rem)/1.12 var(--display); margin: 0; letter-spacing: -0.02em; }
-.lead { font-size: 16px; color: var(--muted); max-width: 880px; margin: 0; }
+h1 { font: 700 clamp(1.9rem, 4vw, 2.75rem)/1.12 var(--display); margin: 0; letter-spacing: -0.02em; }
+.lead { font-size: 16px; color: var(--muted); max-width: 860px; margin: 0; }
+.lead strong { color: var(--fg); }
 
 .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 @media (max-width: 760px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
@@ -65,7 +67,7 @@ h1 { font: 700 clamp(1.9rem, 4vw, 2.7rem)/1.12 var(--display); margin: 0; letter
   text-decoration: none; color: inherit; transition: border-color 0.15s, transform 0.15s;
 }
 .portal:hover { border-color: var(--accent); transform: translateY(-2px); }
-.portal.featured { border-color: var(--accent); background: linear-gradient(180deg, var(--accent-soft), var(--card) 48%); }
+.portal.featured { border-color: var(--accent); background: linear-gradient(180deg, var(--accent-soft), var(--card) 52%); }
 .portal .tag { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); }
 .portal h2 { font: 700 19px/1.25 var(--display); margin: 4px 0 6px; }
 .portal p { font-size: 13.8px; color: var(--muted); margin: 0; }
@@ -81,12 +83,13 @@ pre {
   padding: 12px 14px; font: 12px/1.55 var(--mono); overflow-x: auto; color: var(--fg);
 }
 
-table { width: 100%; border-collapse: collapse; font: 12.8px var(--mono); border: 1px solid var(--line); background: var(--card); }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font: 12.6px var(--mono); border: 1px solid var(--line); background: var(--card); min-width: 680px; }
 th, td { padding: 8px 11px; border-bottom: 1px solid var(--line); text-align: left; }
 th { background: var(--subtle); color: var(--muted); font-size: 11px; text-transform: uppercase; }
 td.g { color: var(--good); font-weight: 600; }
 
-footer { border-top: 1px solid var(--line); padding-top: 18px; font: 12.5px var(--mono); color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+footer { border-top: 1px solid var(--line); padding-top: 18px; font: 12.2px var(--mono); color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 footer a { color: var(--accent); text-decoration: none; }
 </style>
 </head>
@@ -95,110 +98,100 @@ footer a { color: var(--accent); text-decoration: none; }
   <nav>
     <a class="logo" href="./"><span class="logo-dot"></span>TokenScope</a>
     <div class="nav-links">
-      <a href="./ts03/">TS03 30L Zero-Weight Verifier</a>
-      <a href="./demo/">WebGPU Engine Demo</a>
-      <a href="./auditor/">28-Layer Auditor UI</a>
-      <a href="./paper/">Formal Paper</a>
-      <a href="https://github.com/ianm199/tokenscope">GitHub Repo</a>
+      <a class="primary" href="./ts03/">Live 30L Verifier</a>
+      <a href="./paper/">Paper</a>
+      <a href="./spec/SPEC.md">Spec</a>
+      <a href="https://github.com/ianm199/tokenscope">GitHub</a>
     </div>
   </nav>
 
   <section class="hero">
-    <div class="eyebrow">Associative Exact-INT8 Serving &middot; Cross-GPU Deterministic Replay &middot; Composed TS02 Rust/WASM Reference Verifier</div>
-    <h1>Deterministic Exact-INT8 Replay Auditing &amp; Composed <code>TS02</code> Verification</h1>
+    <div class="eyebrow">Zero-Weight Cryptographic Proofs (TS03) &middot; 256-Byte Receipts (TS03R) &middot; Deterministic Exact-INT8 Execution</div>
+    <h1>Cryptographic Proof of LLM Inference</h1>
     <p class="lead">
-      TokenScope's 9 fused exact-<code>INT8</code> CUDA kernels and 14-bit Flash integer attention produce <strong>0-bit identical logits</strong> across <code>B=1..32</code> CUDA-Graph decode, single-pass causal-prefill replay, pure-integer CPU reference, and distinct NVIDIA GPU architectures (Ada Lovelace L4 <code>SM 8.9</code> == Turing Tesla T4 <code>SM 7.5</code> across all <code>7.9M</code> logits). Offline batched serving reaches <strong>114–1,777 tok/s</strong> (<code>1.5B</code>) and <strong>31.6–340.5 tok/s</strong> (<code>7B</code>) vs. eager PyTorch <code>BF16</code>, single-pass replay completes in <strong>17.7–42.9&nbsp;ms</strong> at <code>S=64</code> with <code>0%</code> provider proving work, and our zero-dependency Rust <code>TS02</code> reference verifier checks <code>1,043 + 12</code> composed <code>F<sub>p²</sub></code> + Ligero Merkle PCS claims (<code>t=128</code> queries, &ge;106 provable bits) on a 2-layer <code>D=16</code> Transformer in <strong>33.6&nbsp;ms</strong> in WebAssembly.
+      When an API server returns text, you cannot tell from the output alone whether it ran the model you paid for. TokenScope verifies all <strong>30 layers</strong> of real <strong>SmolLM2-135M-Instruct</strong> (<code>134.5M</code> parameters) inside a browser tab in <strong>298 ms</strong> from a <strong>2.38 MiB</strong> proof containing <strong>0 bytes of model weights</strong>, pairs every live call with a <strong>256-byte</strong> Ed25519 receipt, and scales <code>0</code>-bit deterministic replay to <code>7B</code> models.
     </p>
   </section>
 
   <section class="kpis">
-    <div class="kpi"><div class="k">TS03 Full 30L SmolLM2-135M</div><div class="v">297.7 ms</div><div class="s">2.38 MiB proof &middot; 0 B weights &middot; 37,343 claims in WASM</div></div>
-    <div class="kpi"><div class="k">Cross-GPU &amp; Batch Parity</div><div class="v">0 bits</div><div class="s">L4 SM 8.9 == T4 SM 7.5 == CPU == B=1..32</div></div>
-    <div class="kpi"><div class="k">7B Replay (S=64) &amp; Decode</div><div class="v">42.9 ms</div><div class="s">31.6–340.5 tok/s (S=1024: 558.7 ms)</div></div>
-    <div class="kpi"><div class="k">Commit-and-Prove Receipt</div><div class="v">256 bytes</div><div class="s">Ed25519 + MLE(logits)(r_fp) &middot; live L17/INT4 fraud proofs</div></div>
+    <div class="kpi"><div class="k">30L SmolLM2-135M Verify</div><div class="v">297.7 ms</div><div class="s">2.38 MiB proof &middot; 0 B weights &middot; 37,343 claims (WASM)</div></div>
+    <div class="kpi"><div class="k">Per-Call Signed Receipt</div><div class="v">256 bytes</div><div class="s">Ed25519 + 16 B eval_fp &middot; catches 1-bit L17 &amp; INT4</div></div>
+    <div class="kpi"><div class="k">Cross-GPU Parity (7B)</div><div class="v">0 bits</div><div class="s">L4 SM 8.9 == T4 SM 7.5 == CPU == B=1..32</div></div>
+    <div class="kpi"><div class="k">7B Replay (S=64)</div><div class="v">42.9 ms</div><div class="s">31.6&ndash;340.5 tok/s offline &middot; 17.7 ms at 1.5B</div></div>
   </section>
-
-  <div class="notice">
-    <strong>Exact Security Scope &amp; Limitations:</strong> Deterministic single-pass replay auditing (<code>tokenscope/replay_auditor.py</code>) applies to providers running the TokenScope integer engine and has <strong>0 soundness error</strong> when an independent auditor holds the prompt, tokenizer, chat template, and sampling parameters. Composed <code>TS02</code> (<code>tokenscope/ts02_protocol.py</code>, <code>crates/tokenscope-core</code>) verifies all algebraic layer transitions and Ligero SHA-256 Merkle PCS openings on a 2-layer <code>D=16, V=32, S=4</code> reference Transformer whose bundle ships all public weights (linear-in-weights verifier). Neither protocol prevents a sovereign chip owner from running covert jobs on spare GPUs without hardware metering.
-  </div>
 
   <section class="portals">
     <a class="portal featured" href="./ts03/">
       <div>
-        <div class="tag">NEW &middot; Zero GPU &middot; Zero Downloaded Weights</div>
-        <h2>Live 30-Layer SmolLM2-135M TS03 Verifier</h2>
-        <p>Verify a real <code>2.38 MiB</code> zero-weight cryptographic proof of full 30-layer <code>SmolLM2-135M-Instruct</code> (<code>134.5M</code> params, <code>37,343</code> claims) in <code>~300 ms</code> in Rust WebAssembly against a hardcoded 32-byte digest, plus live browser WebCrypto Ed25519 commit-and-prove fraud proofs catching 1-bit Layer-17 edits and secret <code>INT4</code> downgrades.</p>
+        <div class="tag">Interactive &middot; Zero GPU &middot; Zero Weights</div>
+        <h2>Live 30-Layer Proof Verifier</h2>
+        <p>Run the compiled <code>472 KB</code> Rust WebAssembly verifier in your browser on a real <code>2.38 MiB</code> <code>SmolLM2-135M</code> proof against its hardcoded 32-byte digest, trigger 4 proof tampers, and test live WebCrypto Ed25519 fraud proofs catching 1-bit Layer-17 edits and secret <code>INT4</code> downgrades.</p>
       </div>
-      <div class="cta">Verify 30-Layer Proof in Browser &rarr;</div>
-    </a>
-
-    <a class="portal" href="./demo/">
-      <div>
-        <div class="tag">Interactive &middot; Runs on Your GPU</div>
-        <h2>Live WebGPU Engine &amp; TS02 Demo</h2>
-        <p>Run real 30-layer <code>SmolLM2-135M</code> exact-<code>INT8</code> inference directly on your own browser GPU via WebGPU and toggle live Freivalds weight-drift cheats.</p>
-      </div>
-      <div class="cta">Launch WebGPU Demo &rarr;</div>
+      <div class="cta">Verify 30-Layer Proof Live &rarr;</div>
     </a>
 
     <a class="portal" href="./paper/">
       <div>
-        <div class="tag">Formal Technical Paper v0.3.0 &middot; HTML &amp; PDF</div>
-        <h2>Read the TokenScope Paper</h2>
-        <p>Full <code>v0.3.0</code> paper covering full 30-layer <code>SmolLM2-135M</code> zero-weight <code>TS03</code> proofs (<code>2.38 MiB</code>, <code>195 ms</code> Rust / <code>298 ms</code> WASM), <code>256 B</code> Ed25519 <code>TS03R</code> receipts, the 3-tier OpenRouter deployment blueprint, AI 2027 governance boundaries, 7B exact-<code>INT8</code> benchmarks, and Gate 2 + Gate 5 audit results.</p>
+        <div class="tag">Technical Paper v0.3.0 &middot; HTML &amp; PDF</div>
+        <h2>Read the Paper</h2>
+        <p>Complete design and empirical evaluation of <code>TS03</code> (BaseFold + GKR-LogUp), <code>TS03R</code> commit-and-prove receipts, the 3-tier OpenRouter router deployment blueprint, live T4 hardware-metering stress tests for AI 2027 governance, and independent cryptographic audit results.</p>
       </div>
       <div class="cta">Read Paper (HTML / PDF / LaTeX) &rarr;</div>
     </a>
 
-    <a class="portal" href="./auditor/">
+    <a class="portal" href="./spec/SPEC.md">
       <div>
-        <div class="tag">Archived NVIDIA L4 Session</div>
-        <h2>28-Layer Replay Auditor UI</h2>
-        <p>Step through captured NVIDIA L4 receipts for Honest, Silent <code>INT4</code>, Deep 1-Bit Layer-17, and Last-Token Forgery modes, inspecting sound deterministic replay verdicts alongside the archived 28-layer experimental <code>TS01</code> diagnostic trace.</p>
+        <div class="tag">Protocol Spec &amp; Rust Verifier</div>
+        <h2>Specification &amp; Source</h2>
+        <p>Exact integer arithmetic, canonical 40-digit Decimal LUTs, <code>TS03B</code> binary wire format, <code>TS03R</code> Ed25519 receipt schema, single-sequence <code>vLLM 0.35.0</code> integration, and the zero-dependency Rust verifier crate (<code>crates/tokenscope-core</code>).</p>
       </div>
-      <div class="cta">Open Auditor UI &rarr;</div>
+      <div class="cta">Open SPEC.md &rarr;</div>
     </a>
   </section>
 
-  <section>
+  <div class="notice">
+    <strong>Exact Scope &amp; Honest Boundaries:</strong> Rate-<code>1/8</code> BaseFold with <code>t=128</code> queries delivers <code>~106</code>-bit query soundness in the unique-decoding regime and <code>~85</code>-bit BCIKS20 fold-phase soundness at <code>N=2<sup>29</sup></code> over <code>F<sub>p&sup2;</sub></code>. Verification requires providers to run TokenScope's deterministic integer engine (<code>+3.3%&ndash;3.7%</code> WikiText-2 perplexity for per-channel <code>INT8</code>; block-32 <code>MXINT8</code> planned). Software proofs confirm which weights produced a response; bounding total physical compute on sovereign GPUs requires on-die Tensor Core FLOP counters, Prefix-Trie receipt deduplication, hardware-bound freshness, and RL workload oversight (our live T4 telemetry refutes wall-power meters via a <code>139&times;</code> decode-vs-training energy-per-FLOP gap).
+  </div>
+
+  <section class="scroll">
     <table>
       <thead>
         <tr>
-          <th>Model / Benchmark (Archived JSON &amp; Digest)</th>
-          <th>Throughput (L4)</th>
-          <th>Replay <code>S=64</code> / <code>S=1024</code> / <code>S=8192</code></th>
-          <th>Quality vs. <code>BF16</code></th>
-          <th>Parity / Detection</th>
+          <th>Model &amp; Protocol</th>
+          <th>Artifact / Footprint</th>
+          <th>Verify / Replay Time</th>
+          <th>Quality / Throughput</th>
+          <th>Verified Guarantee</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td><code>Qwen2.5-1.5B</code> SQ <code>04999f20</code> (<code>wave1_l4_results.json</code>)</td>
-          <td class="g">114.0–1,777.0 tok/s (B=1..32)</td>
-          <td class="g">17.7 ms / 231.3 ms / 9.25 s</td>
-          <td>11.06 vs. 10.71 WT-2 (+3.26%)</td>
-          <td class="g">0 bits (B=1..32 == prefill)</td>
+          <td><code>SmolLM2-135M</code> (30L, <code>TS03</code> + <code>TS03R</code>)</td>
+          <td class="g">2.38 MiB proof (0 B weights) &middot; 256 B receipt</td>
+          <td class="g">194.9 ms Rust &middot; 297.7 ms WASM</td>
+          <td>655.6 s prove on 1&times; L4 (112 s offline commit)</td>
+          <td class="g">37,343 claims &middot; catches 1-bit L17 &amp; INT4</td>
         </tr>
         <tr>
-          <td><code>Qwen2.5-1.5B</code> Raw <code>56f95d1e</code> (<code>cross_gpu_parity.json</code>, <code>v02_redteam_and_parity_l4.json</code>)</td>
-          <td>103.9 tok/s (vLLM B=1 eager)</td>
-          <td>33.5–34.3 ms (vLLM S=46–52)</td>
-          <td>64/64 vLLM tok match</td>
-          <td class="g">L4==T4 (7.9M logits) &middot; 21/21 attacks</td>
+          <td><code>SmolLM2-135M</code> (4L, <code>TS03</code>)</td>
+          <td class="g">1.04 MiB proof (0 B weights)</td>
+          <td class="g">51.3 ms Rust &middot; 79.3 ms WASM</td>
+          <td>50.6 s prove on 1&times; L4</td>
+          <td class="g">5,109 claims &middot; GQA 9:3 &middot; pinned digest</td>
         </tr>
         <tr>
-          <td><code>Qwen2.5-7B</code> SQ <code>a614453a</code> (<code>wave1_l4_results.json</code>, <code>wave1_7b_quality.json</code>)</td>
-          <td class="g">31.6–340.5 tok/s (B=1..16)</td>
-          <td class="g">42.9 ms / 558.7 ms / 22.03 s</td>
-          <td>8.62 WT-2 (+3.65%) &middot; 70.2% MMLU (<code>sq_a0.70_novo</code>)</td>
-          <td class="g">0 bits (B=1..16 == prefill)</td>
+          <td><code>Qwen2.5-1.5B</code> (Exact-<code>INT8</code>, L4 &amp; T4)</td>
+          <td>0 B proof (single-pass replay)</td>
+          <td class="g">17.7 ms (S=64) &middot; 231.3 ms (S=1024)</td>
+          <td class="g">114&ndash;1,777 tok/s (B=1..32) &middot; +3.26% WT-2</td>
+          <td class="g">0-bit L4==T4 (7.9M logits) &middot; 64/64 vLLM</td>
         </tr>
         <tr>
-          <td><code>TS02</code> 2L <code>D=16,V=32,S=4</code> (<code>ts02_reference_meta.json</code>)</td>
-          <td>33.9 s CPU prove &middot; 21.7 ms Rust</td>
-          <td>33.6 ms WASM (243 KB)</td>
-          <td>1,269 KB (12.9 KB wts + 1,256 KB proof)</td>
-          <td class="g">1,043+12 claims &middot; t=128 &middot; 20/20 Py</td>
+          <td><code>Qwen2.5-7B</code> (Exact-<code>INT8</code>, L4)</td>
+          <td>0 B proof (single-pass replay)</td>
+          <td class="g">42.9 ms (S=64) &middot; 558.7 ms (S=1024)</td>
+          <td class="g">31.6&ndash;340.5 tok/s (B=1..16) &middot; +3.65% WT-2 &middot; 70.2% MMLU</td>
+          <td class="g">0-bit batch parity (B=1..16 == prefill)</td>
         </tr>
       </tbody>
     </table>
@@ -206,35 +199,32 @@ footer a { color: var(--accent); text-decoration: none; }
 
   <section class="grid2">
     <div class="card">
-      <h3>Verify Native Rust &amp; CPU Suite (Zero GPU)</h3>
-      <p>Zero external Rust crates, zero <code>unsafe</code> in the verifier core (2 FFI blocks in <code>wasm.rs</code>), and 20-attack Python suite.</p>
-      <pre>python3 tokenscope/tests/test_cpu_suite.py
-cd crates/tokenscope-core
+      <h3>Verify Full 30-Layer Proof Locally (Zero GPU)</h3>
+      <p>Zero external Rust crates, zero <code>unsafe</code> in the verifier core, 10/10 release tests, and 29 dual Python+Rust attacks.</p>
+      <pre>cd crates/tokenscope-core
 cargo test --release
 cargo run --release --bin tokenscope-verify -- \
-  ../../vectors/honest_2layer_ts02.ts02b \
-  --expected-digest e6c3b990a7ab0718fbb5d3f75fb8ccc81e17151d90df62b49727c8c481bd80b2</pre>
+  ../../vectors/honest_smollm2_30l.ts03b \
+  --expected-digest 8729e7b6316047e91a1610132a56962c935dfc785e6deb47dc115de4182ec926 \
+  --expected-prompt 504,3575,282,4649,314</pre>
     </div>
     <div class="card">
-      <h3>Serve &amp; Replay-Audit on NVIDIA GPU</h3>
-      <p>CUDA-Graph <code>B=1</code> serving with EOS/truncation enforcement or out-of-tree single-sequence <code>vLLM 0.35.0</code> registration.</p>
-      <pre>pip install -e ".[cuda]"
-python3 -m tokenscope.server \
-  --model Qwen/Qwen2.5-1.5B-Instruct --port 8000
-# Independent auditing: tokenscope-verify-gpu --model ...</pre>
+      <h3>Run Deterministic 7B Replay or Adversarial Suite</h3>
+      <p>Verify all 29 dual Python/Rust attacks and <code>TS03R</code> receipt hardening on CPU, or replay-audit GPU serving.</p>
+      <pre>python3 tokenscope/tests/test_ts03_suite.py
+# GPU serving &amp; replay (requires NVIDIA CUDA):
+pip install -e ".[cuda]"
+python3 -m tokenscope.server --model Qwen/Qwen2.5-1.5B-Instruct --port 8000</pre>
     </div>
   </section>
 
   <footer>
-    <span>TokenScope <code>v0.2.0</code> &middot; Ian McLaughlin &middot; MIT License</span>
+    <span>TokenScope <code>v0.3.0</code> &middot; Ian McLaughlin &middot; MIT License</span>
     <span>
       <a href="./spec/SPEC.md">SPEC.md</a> &middot;
       <a href="./spec/VLLM_INTEGRATION_SPEC.md">vLLM Spec</a> &middot;
-      <a href="./spec/wave1_l4_results.json">wave1_l4_results.json</a> &middot;
-      <a href="./spec/v02_redteam_and_parity_l4.json">v02_redteam_and_parity_l4.json</a> &middot;
-      <a href="./spec/cross_gpu_parity.json">cross_gpu_parity.json</a> &middot;
-      <a href="./spec/wave2_vllm_l4.json">wave2_vllm_l4.json</a> &middot;
-      <a href="./spec/ts02_reference_meta.json">ts02_reference_meta.json</a>
+      <a href="https://github.com/ianm199/tokenscope">GitHub</a> &middot;
+      Archived prototypes: <a href="./demo/">WebGPU Demo</a> &middot; <a href="./auditor/">28L Replay UI</a>
     </span>
   </footer>
 </div>
