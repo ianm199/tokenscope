@@ -1,0 +1,45 @@
+{
+  "request": {
+    "prompt_tokens": [
+      504,
+      3575,
+      282,
+      4649,
+      314
+    ],
+    "max_tokens": 12,
+    "nonce": "a8b51a834ae09d3ccc15fb9981ca03cb9293938bc74973c9d00b475e9f84b375"
+  },
+  "receipt": {
+    "spec_version": "TS03R2",
+    "nonce": "a8b51a834ae09d3ccc15fb9981ca03cb9293938bc74973c9d00b475e9f84b375",
+    "model_weight_digest": "8729e7b6316047e91a1610132a56962c935dfc785e6deb47dc115de4182ec926",
+    "prompt_len": 5,
+    "prompt_sha256": "669771446a7323f8217e4f023890f55e12b142270e9b9668a89dae5e77d52c08",
+    "gen_tokens": [
+      7042,
+      30,
+      198,
+      198,
+      504,
+      3575,
+      282,
+      4649,
+      314,
+      7042,
+      30,
+      198
+    ],
+    "sampling_seed": 0,
+    "eval_fp_str": [
+      "1349969623341550670",
+      "640191421970985365"
+    ],
+    "timestamp_ms": 1797341081871,
+    "provider_pubkey_hex": "0679e47be5c9750bcc718b941cc373612c63989f60d69667d979e8531b2b140a",
+    "signature_hex": "19d2baab7f01f18ec25a6e6d7ce2db37969ee83c6702587c301fc4649eea8aaf41c5303789945157eb5e6f2b84a24d6c206143e4124609d5bf369f693fabe306",
+    "payload_bytes": 192,
+    "receipt_wire_bytes": 288,
+    "issue_ms": 0.911
+  }
+}

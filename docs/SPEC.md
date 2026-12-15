@@ -1,6 +1,6 @@
 # TokenScope Protocol Specification (`TS03` + `TS03R` + Deterministic Exact-`INT8` Engine)
 
-Version: `v0.3.0`
+The proof format is TS03B. The live service signs TS03R2. Archived TS03R examples remain verifiable.
 
 This document specifies the four components of TokenScope:
 1. **Deterministic Exact-`INT8` Arithmetic** (`quant_engine.py`, `cuda_exact_ops.py`, `cpu_reference.py`)
@@ -20,7 +20,8 @@ Every Transformer forward pass executes in associative fixed-point integer arith
   - `half = step_x // 2`; `num = x + half` if `x >= 0` else `x - half`.
   - `x_i8[i, j] = clamp(trunc_div(num, step_x), -127, 127)` (unique round-half-away-from-zero).
 - **Per-output-channel offline weight quantization (`quantize_weight_per_channel`):**
-  - Executed in canonical CPU IEEE-754 `float64` (eliminating CUDA `float32` reciprocal rounding drift):
+  - The pinned Llama profile computes row maxima, division by 127 and the Q22 scale in host IEEE-754 float32. A zero row uses scale 1e-8. Rounding uses ties to even. The manifest in `tokenscope/data/smollm2_ts03.json` pins the checkpoint, tokenizer, arithmetic version, 64 positions, tensor digest and TS03 commitment digest.
+  - Qwen uses host float64 with the following minimum scale rule.
   - `amax = clamp(max_k |W[n, k]|, min=1e-7)`, `sc = amax / 127.0`.
   - `W_i8[n, k] = clamp(round(W[n, k] / sc), -127, 127)` (`int8`, range `[-128, 127]`).
   - `mult_w_q22[n] = clamp(round(sc * 2^22), 1, 2^30 - 1)` (`SHIFT_W = 22`).
@@ -50,7 +51,7 @@ Every Transformer forward pass executes in associative fixed-point integer arith
   - Base witness arenas live in $\mathbb{F}_p$ (`8 B/elem`) and encode via bit-reversed Radix-2 NTT with `BASEFOLD_BLOWUP = 8`.
   - All $K$ multilinear evaluation claims batch in $O(N)$ via local-slice `eq` scattering and fold via interleaved MSB-first degree-2 Sumcheck directly inside the FRI folding loop.
   - Coset Merkle trees group `8` evaluations per leaf (`BASEFOLD_FOLD_LOG = 3`, leaf hash `TS03-BF-LEAF:` + `u32_le(coset_idx)`, node hash `TS03-BF-NODE:`) with deduplicated bottom-up SHA-256 multi-proofs (`BASEFOLD_MIN_STOP_LOG = 4`).
-  - **Fixed query count & BCIKS20 soundness:** `BASEFOLD_NUM_QUERIES = 128` at rate $\rho = 1/8$ gives $\approx 106$-bit query soundness in the unique-decoding regime ($\delta = 7/16$, $-128 \log_2(9/16) = 106.25$ bits) and $\approx 85$-bit provable BCIKS20 fold-phase soundness at $N = 2^{29}$ ($8N = 2^{32}$) over $|\mathbb{F}_{p^2}| = 2^{122}$.
+  - **Security estimates.** At 128 queries the isolated expression −128 log₂(9/16) gives 106.25 bits. The 85-bit folding estimate and the composition of all subprotocols require independent review. A cubic extension of this field lacks the required power-of-two roots. Any field change requires a new protocol analysis.
 - **Domain-separated Fiat–Shamir transcript:** Initialized with `TOKENSCOPE-TS03-M2-BASEFOLD`, absorbing `computed_digest`, `weight_root`, architecture header, `seq_tokens`, `gen_tokens`, `claimed_max`, and `root_main` before squeezing any challenge.
 
 ### 2.2 Offline 32-Byte Public Weight Commitment (`ts03_weights.py`)
@@ -82,11 +83,50 @@ Little-endian binary bundle starting with magic `b"TS03B\x00\x00\x01"`, containi
 
 ---
 
-## 3. `TS03R` Commit-and-Prove Receipts & Fraud Adjudication (`ts03_receipt.py`)
+## 3. Signed completions
 
-- **Serving payload (`MAGIC_TS03R = b"TS03R\x00\x00\x01"`):** Canonical little-endian bytes `(magic, model_weight_digest_32B, prompt_sha256_32B, prompt_len_u32, gen_len_u32, gen_tokens_i32[], sampling_seed_u64, eval_fp_2xu64, timestamp_ms_u64)` signed with RFC 8032 Ed25519 (`256 B` wire size for 12 generated tokens; interoperable with browser WebCrypto `crypto.subtle.verify("Ed25519", ...)`).
-- **Strict verification (`verify_signed_receipt`):** Requires pinned `expected_weight_digest` and `expected_pubkey_hex`; rejects identity and all 8-torsion Ed25519 public keys and nonces (`[8]P == O`); enforces canonical `0 <= sampling_seed, timestamp_ms < 2^64`, `0 <= eval_fp < P`, and exact parity of `prompt_len`, `prompt_sha256`, and `eval_fp_str`.
-- **Self-contained fraud adjudicator (`verify_fraud_proof_against_receipt`):** Verifies the signed receipt against pinned digest and provider pubkey, decodes and executes the real `TS03` verifier on the challenger's `.ts03b` bundle against pinned digest and prompt, enforces equal completion lengths `len(rcpt_gen) == len(proof_gen)`, and convicts when greedy `gen_tokens` disagree (`sampling_seed == 0`) or when matching tokens carry `receipt.eval_fp != verified_proof.eval_fp`.
+### Request and statement
+
+`POST /v1/ts03/completions` accepts exactly three fields. The client retains its original request. It generates a fresh random 32-byte nonce per request and consumes it once. The provider key and model digest come from an independent trust decision.
+
+```json
+{"prompt_tokens":[504,3575,282,4649,314],"max_tokens":12,"nonce":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
+```
+
+TS03R2 fixes temperature to zero, top-p to one and the sampling seed to zero. Choose the lowest ID at a tie and always emit exactly `max_tokens` IDs. An EOS ID is ordinary output. Additional fields are rejected. Prompt and output IDs are nonempty integer arrays with values in [0, 49152). Booleans and fractional IDs are invalid. For P prompt IDs and G output IDs the trace has S = P + G − 1 positions. Require 2 ≤ S ≤ 64. The fingerprint covers S rows, including the prompt rows preceding the first greedy choice.
+
+### Encoding
+
+All integers are little endian. Hex fields in JSON use lowercase. Ed25519 signs the concatenation below.
+
+| Field | Bytes |
+|---|---:|
+| Magic `54 53 30 33 52 00 00 02` | 8 |
+| Client nonce | 32 |
+| Pinned TS03 model weight digest | 32 |
+| SHA-256 over prompt IDs packed as signed int32 | 32 |
+| P and G, each uint32 | 8 |
+| G output IDs, signed int32 | 4G |
+| Sampling seed, uint64 zero | 8 |
+| Fingerprint, two canonical uint64 limbs below 2⁶¹ − 1 | 16 |
+| Provider timestamp in milliseconds, uint64 | 8 |
+
+The payload is 144 + 4G bytes. The public key adds 32 bytes and the signature adds 64. The wire size is 240 + 4G bytes. Live timestamps stay within the exact nonnegative JSON integer range through 2⁵³ − 1. JSON uses decimal strings in `eval_fp_str` for lossless limbs. Timing and byte-count metadata are informational and unsigned. A client must check the request, including its nonce, and use only the signed token IDs. A new signature can cover a cached evaluation. This statement contains no hardware observation.
+
+The archival TS03R format uses final magic byte 01, omits the nonce and carries the seed as a uint64. The wire size is 208 + 4G bytes. It includes a numeric JSON fingerprint mirror for legacy readers. The browser verifies and compares the exact decimal string representation. The live client rejects legacy versions.
+
+### Decisions
+
+1. Reject a malformed receipt, invalid signature, wrong key, different model or mismatched client request.
+2. Return inconclusive if proof verification fails or the verified prompt or completion length differs. Unsupported WebCrypto also yields no conclusion.
+3. Different signed greedy tokens contradict the proof. Different legacy stochastic tokens are inconclusive.
+4. When token IDs agree, compare both signed fingerprint limbs with the verified TS03 opening. Different limbs establish a contradiction. Equal limbs establish consistency for this statement.
+
+The signature-only client returns `signature_only`. Python exposes an explicit `status` alongside the legacy `fraud_proven` flag. A false flag alone cannot establish consistency.
+
+### Prover resources
+
+The CUDA implementation stores an 8N-byte message and a 16N-byte transform. Two 32-byte hash buffers each hold up to min(N / 8, 2²⁰) entries. They total 64 MiB at full chunk size. This is a lower bound on peak memory. Opening scratch, host arrays and disk-backed Merkle levels require additional resources. The current format and CUDA count checks reject padded lengths at or above 2³². A 7B replay does not establish a 7B proof.
 
 ---
 

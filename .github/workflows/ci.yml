@@ -53,3 +53,13 @@ jobs:
         run: |
           pip install numpy
           python3 tokenscope/tests/test_cpu_suite.py
+      - name: Check TS03 receipts and browser adjudication
+        run: |
+          pip install cryptography playwright
+          python3 -m playwright install --with-deps chromium
+          node scripts/build_pages.mjs
+          python3 -m unittest tokenscope.tests.test_receipts tokenscope.tests.test_receipt_browser tokenscope.tests.test_accounting
+      - name: Verify TS03 against both implementations
+        run: |
+          cargo build --release --bin tokenscope-verify --manifest-path crates/tokenscope-core/Cargo.toml
+          python3 tokenscope/tests/test_ts03_suite.py

@@ -66,7 +66,8 @@ def build_canonical_luts_numpy(recompute: bool = False):
     from scratch via 40-digit Decimal (~4.5 s) and asserts pinned SHA-256 parity.
     """
     if not recompute and os.path.exists(_LUT_CACHE_PATH):
-        raw = zlib.decompress(open(_LUT_CACHE_PATH, "rb").read())
+        with open(_LUT_CACHE_PATH, "rb") as cache:
+            raw = zlib.decompress(cache.read())
         arr = np.frombuffer(raw, dtype=np.int32).reshape(4, LUT_SIZE).copy()
         out = {
             "inv_rms_q14": arr[0],

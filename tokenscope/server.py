@@ -2,6 +2,7 @@
 TokenScope OpenAI-Compatible Deterministic Exact-INT8 Inference Server.
 
 Exposes:
+  POST /v1/ts03/completions  — Signed greedy token IDs in TS03 mode.
   POST /v1/chat/completions  — Fast CUDA-Graph exact-INT8 serving with chat templates,
                                EOS stopping, deterministic temperature/top_p/seed, and
                                X-TokenScope-Model-Digest header.
@@ -15,8 +16,7 @@ import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import torch
-from tokenscope.replay_auditor import replay_verify_completion
+from tokenscope.ts03_service import ReceiptService
 
 
 class BoundedAuditRingBuffer:
@@ -106,6 +106,8 @@ class VerifiableInferenceService:
         seed: str = "",
         stop_on_eos: bool = True,
     ):
+        import torch
+
         req_id = f"req-{uuid.uuid4().hex[:12]}"
         payload = {"prompt": prompt, "messages": messages}
         prompt_tokens = self._tokenize_request(payload)
@@ -195,6 +197,8 @@ class VerifiableInferenceService:
         Independent auditing MUST run `replay_verify_completion` on the auditor's own GPU
         using client-held prompt text, tokenizer, chat template, and sampling parameters.
         """
+        from tokenscope.replay_auditor import replay_verify_completion
+
         if "request_id" in payload:
             rec = self.history.get(payload["request_id"])
             if rec is None:
@@ -216,7 +220,14 @@ class VerifiableInferenceService:
             )
 
 
-def start_server_thread(service: VerifiableInferenceService, host="127.0.0.1", port=0):
+def _unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate request field")
+    return obj
+
+
+def start_server_thread(service: VerifiableInferenceService | ReceiptService, host="127.0.0.1", port=0):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             pass
@@ -233,7 +244,9 @@ def start_server_thread(service: VerifiableInferenceService, host="127.0.0.1", p
             self.wfile.write(body)
 
         def do_GET(self):
-            if self.path == "/health":
+            if self.path == "/health" and isinstance(service, ReceiptService):
+                self._send_json(200, service.health())
+            elif self.path == "/health":
                 self._send_json(
                     200,
                     {
@@ -246,9 +259,19 @@ def start_server_thread(service: VerifiableInferenceService, host="127.0.0.1", p
                 self._send_json(404, {"error": "not found"})
 
         def do_POST(self):
-            ln = int(self.headers.get("Content-Length", "0"))
-            payload = json.loads(self.rfile.read(ln).decode("utf-8")) if ln else {}
             try:
+                ln = int(self.headers.get("Content-Length", "0"))
+                if not 0 < ln <= 1 << 20:
+                    raise ValueError("invalid request size")
+                payload = json.loads(self.rfile.read(ln), object_pairs_hook=_unique_fields)
+                if not isinstance(payload, dict):
+                    raise ValueError("expected JSON object")
+                if isinstance(service, ReceiptService):
+                    if self.path != "/v1/ts03/completions":
+                        self._send_json(404, {"error": "not found"})
+                        return
+                    self._send_json(200, service.complete(payload))
+                    return
                 if self.path == "/v1/chat/completions":
                     res = service.handle_chat(
                         prompt=payload.get("prompt"),
@@ -269,8 +292,13 @@ def start_server_thread(service: VerifiableInferenceService, host="127.0.0.1", p
                     self._send_json(200, verdict)
                 else:
                     self._send_json(404, {"error": "not found"})
-            except Exception as e:
+            except (ValueError, TypeError, KeyError) as e:
                 self._send_json(400, {"error": str(e)})
+            except Exception:
+                import logging
+                logging.exception("Completion failed")
+                self._send_json(500, {"error": "inference failed"})
+
 
     srv = ThreadingHTTPServer((host, port), Handler)
     actual_port = srv.server_address[1]
@@ -281,11 +309,12 @@ def start_server_thread(service: VerifiableInferenceService, host="127.0.0.1", p
 
 def main():
     import argparse
-    from transformers import AutoModelForCausalLM, AutoTokenizer
-    from tokenscope.quant_engine import ExactInt8QwenModel
 
     ap = argparse.ArgumentParser(description="TokenScope OpenAI-Compatible Exact-INT8 Inference Server (B=1)")
-    ap.add_argument("--model", required=True, help="Public HuggingFace Qwen2.5 model ID")
+    mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--model", help="Public HuggingFace Qwen2.5 model ID")
+    mode.add_argument("--ts03-dir", help="Directory containing the pinned TS03 checkpoint")
+    ap.add_argument("--signing-key", help="Path to the provider's raw 32-byte Ed25519 seed")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--max-seq-len", type=int, default=2048)
@@ -293,21 +322,32 @@ def main():
     ap.add_argument("--device", default="cuda")
     args = ap.parse_args()
 
-    tok = AutoTokenizer.from_pretrained(args.model)
-    hf = AutoModelForCausalLM.from_pretrained(args.model, torch_dtype=torch.bfloat16, device_map=args.device)
-    hf.eval()
-    exact_model = ExactInt8QwenModel(hf, max_seq_len=args.max_seq_len, device=args.device)
-    del hf
-    if torch.cuda.is_available():
-        torch.cuda.empty_cache()
+    if args.ts03_dir:
+        if not args.signing_key:
+            ap.error("--ts03-dir requires --signing-key")
+        from pathlib import Path
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from tokenscope.ts03_model import load_reference
 
-    svc = VerifiableInferenceService(exact_model, tok, max_tokens_cap=args.max_tokens_cap)
+        key = Ed25519PrivateKey.from_private_bytes(Path(args.signing_key).read_bytes())
+        svc = ReceiptService(load_reference(args.ts03_dir), key, args.device)
+    else:
+        if args.signing_key:
+            ap.error("--signing-key requires --ts03-dir")
+        import torch
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+        from tokenscope.quant_engine import ExactInt8QwenModel
+
+        tok = AutoTokenizer.from_pretrained(args.model)
+        hf = AutoModelForCausalLM.from_pretrained(args.model, torch_dtype=torch.bfloat16, device_map=args.device)
+        hf.eval()
+        exact_model = ExactInt8QwenModel(hf, max_seq_len=args.max_seq_len, device=args.device)
+        del hf
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        svc = VerifiableInferenceService(exact_model, tok, max_tokens_cap=args.max_tokens_cap)
     srv, actual_port = start_server_thread(svc, host=args.host, port=args.port)
-    print(
-        f"[TokenScope Server] http://{args.host}:{actual_port} model={args.model} "
-        f"digest={exact_model.model_digest} max_seq_len={svc._kv_b1.max_seq_len} max_tokens_cap={svc.max_tokens_cap}",
-        flush=True,
-    )
+    print(f"TokenScope listening on http://{args.host}:{actual_port} model={svc.model.model_id}", flush=True)
     try:
         while True:
             time.sleep(3600)

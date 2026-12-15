@@ -9,12 +9,12 @@ import json
 import os
 import sys
 import time
-import urllib.request
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from tokenscope.ts03_model import check_files, load_reference, WEIGHT_DIGEST
 from tokenscope.smollm2_loader import load_hf_exact_int8_cpu_model, MinimalHFTokenizer
 from tokenscope.ts03_basefold import BASEFOLD_NUM_QUERIES
 from tokenscope.ts03_weights import PublicWeightCommitment
@@ -35,16 +35,6 @@ OUT_DIR = "/tmp/ts03_out"
 PROVIDER_SEED = b"tokenscope-smollm2-30l-demo-key!"  # 32 bytes
 
 
-def ensure_model_downloaded():
-    os.makedirs(MODEL_DIR, exist_ok=True)
-    for fname in ("config.json", "model.safetensors", "tokenizer.json"):
-        dst = os.path.join(MODEL_DIR, fname)
-        if not os.path.exists(dst):
-            url = f"https://huggingface.co/{MODEL_REPO}/resolve/main/{fname}"
-            print(f"Downloading {url} -> {dst} ...", flush=True)
-            urllib.request.urlretrieve(url, dst)
-
-
 def quantize_model_int4_copy(m):
     m4 = copy.deepcopy(m)
     for ld in m4.layers:
@@ -58,7 +48,7 @@ def quantize_model_int4_copy(m):
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
-    ensure_model_downloaded()
+    check_files(MODEL_DIR, download=True)
     tok = MinimalHFTokenizer(os.path.join(MODEL_DIR, "tokenizer.json"))
 
     # 1. Prove 4-layer truncated SmolLM2-135M-Instruct
@@ -106,7 +96,7 @@ def main():
 
     # 2. Prove Full 30-layer SmolLM2-135M-Instruct
     print("\n=== [2/2] Loading & Proving Full 30-layer SmolLM2-135M-Instruct ===", flush=True)
-    m30 = load_hf_exact_int8_cpu_model(MODEL_DIR, max_layers=30, max_seq_len=64)
+    m30 = load_reference(MODEL_DIR)
     prompt_text = "The capital of France is"
     prompt_30 = [504, 3575, 282, 4649, 314]
     gen_30 = []
@@ -123,7 +113,7 @@ def main():
     wc30 = PublicWeightCommitment(m30, use_cuda=True)
     wc30_s = time.perf_counter() - t_wc
     print(f"30L weight_digest = {wc30.model_weight_digest} ({wc30_s:.2f}s)", flush=True)
-    assert wc30.model_weight_digest == "8729e7b6316047e91a1610132a56962c935dfc785e6deb47dc115de4182ec926", (
+    assert wc30.model_weight_digest == WEIGHT_DIGEST, (
         f"Unexpected 30L weight digest: {wc30.model_weight_digest}"
     )
 
@@ -175,6 +165,8 @@ def main():
     m_l17.layers[17]["down_proj_w"][0, 351] = np.int8(int(m_l17.layers[17]["down_proj_w"][0, 351]) ^ 1)
     w_l17 = forward_with_witness_ts03(m_l17, prompt_30 + gen_30[:-1])
     l17_logits = w_l17["logits_q14"]
+    if l17_logits[len(prompt_30) - 1 :].argmax(axis=1).tolist() != gen_30:
+        raise ValueError("The one-bit edit changes the greedy continuation")
     changed_logits = int(np.sum(l17_logits != honest_logits))
     l17_rcpt = issue_signed_receipt(
         PROVIDER_SEED, wc30.model_weight_digest, prompt_30, gen_30,

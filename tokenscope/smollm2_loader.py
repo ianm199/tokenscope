@@ -14,7 +14,7 @@ import struct
 import numpy as np
 
 from tokenscope.canonical_luts import Q_SCALE, build_canonical_luts_numpy, build_canonical_rope_numpy
-from tokenscope.cpu_reference import SHIFT_W
+from tokenscope.weight_quantization import quantize_rows
 from tokenscope.ts02_protocol import ExactInt8CpuModel
 
 
@@ -49,19 +49,7 @@ def load_safetensors_numpy(path: str) -> dict:
 
 
 def quantize_weight_per_channel_int8(w_f32: np.ndarray):
-    """
-    Exact per-output-channel symmetric INT8 quantization matching TokenScope's GPU engine:
-      s_w[n] = max(|W[n, :]|) / 127.0
-      w_i8[n, k] = clip(round(W[n, k] / s_w[n]), -127, 127)
-      mw_q22[n] = round(s_w[n] * 2^22)
-    """
-    w = np.asarray(w_f32, dtype=np.float32)
-    amax = np.max(np.abs(w), axis=1)
-    s_w = np.where(amax > 0.0, amax / 127.0, 1e-8)
-    w_i8 = np.clip(np.rint(w / s_w[:, None]), -127, 127).astype(np.int8)
-    mw = np.rint(s_w * float(1 << SHIFT_W)).astype(np.int32)
-    mw = np.maximum(mw, 1)
-    return w_i8, mw
+    return quantize_rows(w_f32, model_type="llama")
 
 
 def load_hf_exact_int8_cpu_model(
@@ -73,6 +61,11 @@ def load_hf_exact_int8_cpu_model(
     with open(os.path.join(model_dir, "config.json"), "r", encoding="utf-8") as f:
         cfg = json.load(f)
     tensors = load_safetensors_numpy(os.path.join(model_dir, "model.safetensors"))
+
+    def quantize(w):
+        if cfg.get("model_type", "llama") == "llama":
+            return quantize_weight_per_channel_int8(w)
+        return quantize_rows(w, model_type=cfg["model_type"])
 
     n_layers_full = int(cfg["num_hidden_layers"])
     n_layers = n_layers_full if max_layers is None else min(int(max_layers), n_layers_full)
@@ -119,7 +112,7 @@ def load_hf_exact_int8_cpu_model(
             ("up_proj", "mlp.up_proj"),
             ("down_proj", "mlp.down_proj"),
         ]:
-            w_i8, mw = quantize_weight_per_channel_int8(tensors[f"{p}.{hf_sub}.weight"])
+            w_i8, mw = quantize(tensors[f"{p}.{hf_sub}.weight"])
             ld[f"{short}_w"] = w_i8
             ld[f"{short}_mw"] = mw
             b_key = f"{p}.{hf_sub}.bias"
@@ -132,7 +125,7 @@ def load_hf_exact_int8_cpu_model(
 
     m.final_ln_gamma = np.rint(tensors["model.norm.weight"] * float(Q_SCALE)).astype(np.int32)
     lm_w_f32 = tensors["lm_head.weight"] if "lm_head.weight" in tensors else emb_f32
-    m.lm_head_w, m.lm_head_mw = quantize_weight_per_channel_int8(lm_w_f32)
+    m.lm_head_w, m.lm_head_mw = quantize(lm_w_f32)
     m.model_digest = m.compute_digest()
     return m
 

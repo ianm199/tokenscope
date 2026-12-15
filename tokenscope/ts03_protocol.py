@@ -18,6 +18,8 @@ import math
 import time
 import numpy as np
 
+from tokenscope.ts03_capacity import check_capacity
+from tokenscope.ts03_receipt import token_ids
 from tokenscope.canonical_luts import Q_SCALE, LUT_SIZE, build_canonical_luts_numpy
 from tokenscope.cpu_reference import SHIFT_W, cpu_quantize_act_per_token_q14
 from tokenscope.ts02_field import (
@@ -396,7 +398,9 @@ def prove_ts03_inference(
 ) -> dict:
     """Generate a zero-bundled-weight TS03 BaseFold + GKR-LogUp proof for exact-INT8 inference."""
     t0 = time.perf_counter()
-    seq_tokens = list(prompt_tokens) + list(gen_tokens[:-1])
+    prompt_tokens = token_ids(prompt_tokens, model.vocab_size)
+    gen_tokens = token_ids(gen_tokens, model.vocab_size)
+    seq_tokens = prompt_tokens + gen_tokens[:-1]
     S = len(seq_tokens)
     Sg = len(gen_tokens)
     g0 = len(prompt_tokens) - 1
@@ -406,11 +410,12 @@ def prove_ts03_inference(
     if S < 2 or S > rmp or Sg < 1 or g0 < 0 or g0 + Sg > S:
         raise ValueError(f"TS03 requires 2 <= S <= {rmp}, got S={S}, Sg={Sg}")
 
+    main_layout, u16_inner, u16_bounds = build_ts03_main_layout(arch, S, Sg)
+    check_capacity(main_layout.total_pow2, use_cuda)
+
     wit = forward_with_witness_ts03(model, seq_tokens)
     logits = wit["logits_q14"]
     claimed_max = [int(logits[g0 + i, gen_tokens[i]]) for i in range(Sg)]
-
-    main_layout, u16_inner, u16_bounds = build_ts03_main_layout(arch, S, Sg)
 
     S_p, Sg_p = _next_pow2(S), _next_pow2(Sg)
     D_p, Dkv_p, Dffn_p, V_p = _next_pow2(model.D), _next_pow2(model.D_kv), _next_pow2(model.D_ffn), _next_pow2(model.vocab_size)
@@ -1586,28 +1591,28 @@ def verify_ts03_inference(
     elif computed_digest != expected_weight_digest:
         return {"accepted": False, "failed_check": "expected_weight_digest_mismatch"}
 
-    seq_tokens = [int(x) for x in proof["seq_tokens"]]
-    gen_tokens = [int(x) for x in proof["gen_tokens"]]
+    try:
+        seq_tokens = token_ids(proof["seq_tokens"], V)
+        gen_tokens = token_ids(proof["gen_tokens"], V)
+    except ValueError:
+        return {"accepted": False, "failed_check": "invalid_token_ids"}
     claimed_max = [int(x) for x in proof["claimed_max"]]
-    prompt_len = int(proof["prompt_len"])
+    prompt_len = proof["prompt_len"]
+    if type(prompt_len) is not int:
+        return {"accepted": False, "failed_check": "invalid_prompt_len"}
     S, Sg, g0 = len(seq_tokens), len(gen_tokens), prompt_len - 1
 
     if len(claimed_max) != Sg or S < 2 or S > rmp or Sg == 0 or prompt_len <= 0 or S != prompt_len + Sg - 1:
         return {"accepted": False, "failed_check": "invalid_token_lengths"}
     if seq_tokens[prompt_len:] != gen_tokens[:-1]:
         return {"accepted": False, "failed_check": "autoregressive_seq_gen_mismatch"}
-    if expected_prompt_tokens is not None:
-        exp_p = [int(x) for x in expected_prompt_tokens]
-        if prompt_len != len(exp_p) or seq_tokens[:prompt_len] != exp_p:
+    try:
+        if expected_prompt_tokens is not None and seq_tokens[:prompt_len] != token_ids(expected_prompt_tokens, V):
             return {"accepted": False, "failed_check": "prompt_or_seq_tokens_mismatch"}
-    if expected_gen_tokens is not None and gen_tokens != [int(x) for x in expected_gen_tokens]:
-        return {"accepted": False, "failed_check": "gen_tokens_mismatch"}
-    for tok in seq_tokens:
-        if not (0 <= int(tok) < V):
-            return {"accepted": False, "failed_check": "seq_token_out_of_range"}
-    for tok in gen_tokens:
-        if not (0 <= int(tok) < V):
-            return {"accepted": False, "failed_check": "gen_token_out_of_range"}
+        if expected_gen_tokens is not None and gen_tokens != token_ids(expected_gen_tokens, V):
+            return {"accepted": False, "failed_check": "gen_tokens_mismatch"}
+    except ValueError:
+        return {"accepted": False, "failed_check": "invalid_expected_token_ids"}
 
     luts = build_canonical_luts_numpy()
     wgt_layout = build_ts03_weight_layout(arch)

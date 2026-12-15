@@ -18,7 +18,9 @@ Verified bit-for-bit against CPU `ts03_basefold.py`, `ts03_gkr_logup.py`, and Ru
 """
 import hashlib
 import struct
+import os
 import tempfile
+from tokenscope.ts03_capacity import HASH_CHUNK, check_capacity
 import time
 import cupy as cp
 import numpy as np
@@ -415,10 +417,11 @@ void bf_hash_coset_residue_compact_kernel(
     const uint64_t* __restrict__ buf_fp2,
     uint8_t* __restrict__ out_r,
     uint8_t* __restrict__ out_rc,
-    uint32_t N, uint32_t r, int do_conj
+    uint32_t N, uint32_t r, int do_conj, uint32_t offset
 ) {
     uint32_t q_cnt = N >> 3;
-    uint32_t q = blockIdx.x * blockDim.x + threadIdx.x;
+    uint32_t local = blockIdx.x * blockDim.x + threadIdx.x;
+    uint32_t q = offset + local;
     if (q >= q_cnt) return;
 
     Fp2 vals[8];
@@ -428,7 +431,7 @@ void bf_hash_coset_residue_compact_kernel(
         vals[b] = { buf_fp2[2ULL * t], buf_fp2[2ULL * t + 1ULL] };
     }
     uint32_t j = (q << 3) + r;
-    hash_leaf_145(j, vals, out_r + (uint64_t)q * 32ULL);
+    hash_leaf_145(j, vals, out_r + (uint64_t)local * 32ULL);
 
     if (do_conj) {
         Fp2 cvals[8];
@@ -439,7 +442,7 @@ void bf_hash_coset_residue_compact_kernel(
             cvals[b] = fp2_conj(x);
         }
         uint32_t jc = (q << 3) + (8u - r);
-        hash_leaf_145(jc, cvals, out_rc + (uint64_t)q * 32ULL);
+        hash_leaf_145(jc, cvals, out_rc + (uint64_t)local * 32ULL);
     }
 }
 
@@ -897,6 +900,47 @@ void add_scaled_fp2_slice_kernel(
     dst[2ULL * i] = o.a;
     dst[2ULL * i + 1ULL] = o.b;
 }
+
+// Compute both equality tables in one launch. The points use least significant bit first.
+extern "C" __global__
+void receipt_eq(const Fp2* point, int s_bits, int v_bits, int rows, int cols, Fp2* out) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= rows + cols) return;
+    int index = i < rows ? i : i - rows;
+    int bits = i < rows ? s_bits : v_bits;
+    if (i >= rows) point += s_bits;
+    Fp2 value = {1, 0};
+    for (int j = 0; j < bits; ++j) {
+        Fp2 r = point[j];
+        value = fp2_mul(value, (index >> j) & 1 ? r : fp2_sub({1, 0}, r));
+    }
+    out[i] = value;
+}
+
+// Each thread contracts the position dimension for one vocabulary entry.
+extern "C" __global__
+void receipt_logits(const int* scores, const Fp2* eq_s, const Fp2* eq_v,
+                    int rows, int cols, Fp2* partial) {
+    int v = blockIdx.x * blockDim.x + threadIdx.x;
+    Fp2 sum = {0, 0};
+    if (v < cols) {
+        for (int s = 0; s < rows; ++s) {
+            long long x = scores[(uint64_t)s * cols + v];
+            uint64_t residue = x < 0 ? P_M61 - (uint64_t)(-x) : (uint64_t)x;
+            sum = fp2_add(sum, fp2_mul_m61(eq_s[s], residue));
+        }
+        sum = fp2_mul(sum, eq_v[v]);
+    }
+    __shared__ Fp2 tmp[256];
+    int t = threadIdx.x;
+    tmp[t] = sum;
+    __syncthreads();
+    for (int stride = 128; stride > 0; stride >>= 1) {
+        if (t < stride) tmp[t] = fp2_add(tmp[t], tmp[t + stride]);
+        __syncthreads();
+    }
+    if (t == 0) partial[blockIdx.x] = tmp[0];
+}
 '''
 
 _MOD = None
@@ -918,6 +962,29 @@ def _reduce_fp2_host(arr_gpu: cp.ndarray, cols: int) -> list:
         b = int(np.sum(h[:, c, 1], dtype=object) % P)
         out.append((a, b))
     return out
+
+
+def cuda_logits_fingerprint(logits, r_v, r_s):
+    """Use DLPack to consume serving scores on the producer stream."""
+    import torch
+
+    rows, cols = logits.shape
+    if logits.dtype != torch.int32 or rows > 1 << len(r_s) or cols > 1 << len(r_v):
+        raise ValueError("invalid logits for TS03 fingerprint")
+    stream = torch.cuda.current_stream(logits.device)
+    with cp.cuda.Device(logits.device.index), cp.cuda.ExternalStream(stream.cuda_stream):
+        scores = cp.from_dlpack(logits.contiguous())
+        point = cp.asarray(np.asarray(r_s + r_v, dtype=np.uint64))
+        tables = cp.empty((rows + cols, 2), dtype=cp.uint64)
+        eq = _get_mod().get_function("receipt_eq")
+        eq(((rows + cols + 255) // 256,), (256,),
+           (point, np.int32(len(r_s)), np.int32(len(r_v)), np.int32(rows), np.int32(cols), tables))
+        eq_s, eq_v = tables[:rows], tables[rows:]
+        blocks = (cols + 255) // 256
+        partial = cp.empty((blocks, 2), dtype=cp.uint64)
+        kernel = _get_mod().get_function("receipt_logits")
+        kernel((blocks,), (256,), (scores, eq_s, eq_v, np.int32(rows), np.int32(cols), partial))
+        return _reduce_fp2_host(partial, 1)[0]
 
 
 def gpu_eq_table_fp2(r_vec: list) -> cp.ndarray:
@@ -1023,8 +1090,7 @@ def _build_merkle_levels_from_residues(res_arrays: list, N: int, mmap_holder: li
     n_par = N >> 1
     lvl1_cpu = _alloc_level_buf(n_par, 32, np.uint8, mmap_holder)
 
-    # Chunk into slices of at most 2^23 q-indices (= 2^26 leaves = 2 GiB GPU interleaved!)
-    max_q_chunk = 1 << 23
+    max_q_chunk = HASH_CHUNK
     n_chunks = max(1, (q_cnt + max_q_chunk - 1) // max_q_chunk)
     q_chunk = q_cnt // n_chunks
     for ci in range(n_chunks):
@@ -1038,38 +1104,24 @@ def _build_merkle_levels_from_residues(res_arrays: list, N: int, mmap_holder: li
         pa_g = cp.empty((par_chunk, 32), dtype=cp.uint8)
         k_node(((par_chunk + 255) // 256,), (256,), (inter_g, pa_g, np.uint32(par_chunk)))
         del inter_g
-        lvl1_cpu[ci * par_chunk : (ci + 1) * par_chunk] = cp.asnumpy(pa_g)
+        pa_g.get(out=lvl1_cpu[ci * par_chunk : (ci + 1) * par_chunk])
         del pa_g
     cp.get_default_memory_pool().free_all_blocks()
     levels_cpu.append(lvl1_cpu)
 
-    # Level 1 -> Level 2 (chunk if n_par > 2^27, e.g. at N=2^29 n_par=2^28 = 8 GiB -> 2 chunks of 4 GiB)
-    if n_par > (1 << 27):
-        n_par2 = n_par >> 1
-        lvl2_cpu = _alloc_level_buf(n_par2, 32, np.uint8, mmap_holder)
-        c_in = n_par // 2
-        c_out = n_par2 // 2
-        for ci in range(2):
-            ch_g = cp.asarray(lvl1_cpu[ci * c_in : (ci + 1) * c_in])
-            pa_g = cp.empty((c_out, 32), dtype=cp.uint8)
-            k_node(((c_out + 255) // 256,), (256,), (ch_g, pa_g, np.uint32(c_out)))
-            lvl2_cpu[ci * c_out : (ci + 1) * c_out] = cp.asnumpy(pa_g)
-            del ch_g, pa_g
-        cp.get_default_memory_pool().free_all_blocks()
-        levels_cpu.append(lvl2_cpu)
-        cur = cp.asarray(lvl2_cpu)
-    else:
-        cur = cp.asarray(lvl1_cpu)
-
-    while int(cur.shape[0]) > 1:
-        n_p = int(cur.shape[0]) >> 1
-        nxt = cp.empty((n_p, 32), dtype=cp.uint8)
-        k_node(((n_p + 255) // 256,), (256,), (cur, nxt, np.uint32(n_p)))
-        arr_n = _alloc_level_buf(n_p, 32, np.uint8, mmap_holder)
-        arr_n[:] = cp.asnumpy(nxt)
-        levels_cpu.append(arr_n)
-        cur = nxt
-    del cur
+    # Adjacent pairs are independent. Limit transfers even when a whole level exceeds VRAM.
+    while n_par > 1:
+        n_par //= 2
+        parents = _alloc_level_buf(n_par, 32, np.uint8, mmap_holder)
+        for start in range(0, n_par, 1 << 23):
+            end = min(start + (1 << 23), n_par)
+            children = cp.asarray(levels_cpu[-1][2 * start : 2 * end])
+            count = end - start
+            result = cp.empty((count, 32), dtype=cp.uint8)
+            k_node(((count + 255) // 256,), (256,), (children, result, np.uint32(count)))
+            result.get(out=parents[start:end])
+            del children, result
+        levels_cpu.append(parents)
     cp.get_default_memory_pool().free_all_blocks()
     return bytes(levels_cpu[-1][0].tobytes()), levels_cpu
 
@@ -1123,8 +1175,7 @@ def _open_merkle_multi_from_levels(levels_cpu: list, unique_sorted_indices: list
 class CudaBaseFoldCommitment:
     """
     GPU-accelerated BaseFold commitment for M61 base witness (1D uint64 array).
-    Uses 5-NTT conjugate-symmetric coset-streamed encoding so peak GPU VRAM is ~3x witness size
-    (fits full 30L SmolLM2-135M N=2^27 in ~7 GiB and N=2^28 weights in ~14 GiB on 1x L4!).
+    Stream hash outputs to host storage while keeping the message and NTT on device.
     """
     def __init__(
         self,
@@ -1142,7 +1193,19 @@ class CudaBaseFoldCommitment:
         self.log_total = self.total_len.bit_length() - 1
         self.stop_log = basefold_stop_log(self.log_total, self.fold_log)
         self.rounds = self.log_total - self.stop_log
+        check_capacity(self.total_len, True)
         self._mmap_files = []
+        profile = os.getenv("TS03_PROFILE") == "1"
+        timings = {}
+        last = time.perf_counter()
+
+        def mark(name):
+            nonlocal last
+            if profile:
+                cp.cuda.get_current_stream().synchronize()
+                now = time.perf_counter()
+                timings[name] = timings.get(name, 0) + now - last
+                last = now
 
         if self.orig_len == self.total_len and witness_m61.dtype == np.uint64:
             self.flat_m61 = np.ascontiguousarray(witness_m61)
@@ -1156,6 +1219,7 @@ class CudaBaseFoldCommitment:
         k_leaf = mod.get_function("bf_hash_coset_residue_compact_kernel")
 
         msg_gpu = cp.asarray(self.flat_m61)
+        mark("setup_upload")
         if self.rounds == 0:
             # Trivial tiny vector (N <= 16)
             buf = cp.zeros((8 * N, 2), dtype=cp.uint64)
@@ -1167,16 +1231,15 @@ class CudaBaseFoldCommitment:
             self.root = hashlib.sha256(b"TS03-BF-TRIVIAL:" + cw_le).digest()
             self.levels_0 = None
         else:
-            # 5-NTT conjugate-symmetric coset-streamed commit with compact per-residue GPU leaf buffers!
-            # Peak VRAM at N=2^29 (536.8M M61 = 4.29B codeword): 4 + 8 + 4 = 16 GiB (fits 1x 23 GiB L4!).
             om8n = primitive_root_of_unity(8 * N)
             buf_gpu = cp.empty((N, 2), dtype=cp.uint64)
             q_cnt = N >> 3
-            lh_r_gpu = cp.empty((q_cnt, 32), dtype=cp.uint8)
-            lh_rc_gpu = cp.empty((q_cnt, 32), dtype=cp.uint8)
+            chunk = min(q_cnt, HASH_CHUNK)
+            lh_r_gpu = cp.empty((chunk, 32), dtype=cp.uint8)
+            lh_rc_gpu = cp.empty_like(lh_r_gpu)
             res_arrays = [_alloc_level_buf(q_cnt, 32, np.uint8, self._mmap_files) for _ in range(8)]
             b_n = (N + 255) // 256
-            b_q = (q_cnt + 255) // 256
+            b_q = (chunk + 255) // 256
 
             for r in range(5):  # r = 0, 1, 2, 3, 4 (r=5,6,7 handled by conjugate of 3,2,1!)
                 wr = fp2_pow(om8n, r)
@@ -1184,12 +1247,19 @@ class CudaBaseFoldCommitment:
                     (b_n,), (256,),
                     (msg_gpu, buf_gpu, np.uint64(wr[0]), np.uint64(wr[1]), np.uint32(N), np.int32(self.log_total), np.int32(1 if r == 0 else 0)),
                 )
+                mark("prepare")
                 gpu_ntt_fp2_inplace(buf_gpu)
-                do_conj = 1 if (1 <= r <= 3) else 0
-                k_leaf((b_q,), (256,), (buf_gpu, lh_r_gpu, lh_rc_gpu, np.uint32(N), np.uint32(r), np.int32(do_conj)))
-                res_arrays[r][:] = cp.asnumpy(lh_r_gpu)
-                if do_conj:
-                    res_arrays[8 - r][:] = cp.asnumpy(lh_rc_gpu)
+                mark("ntt")
+                do_conj = 1 if 1 <= r <= 3 else 0
+                for offset in range(0, q_cnt, chunk):
+                    k_leaf((b_q,), (256,), (buf_gpu, lh_r_gpu, lh_rc_gpu, np.uint32(N),
+                                           np.uint32(r), np.int32(do_conj), np.uint32(offset)))
+                    mark("hash")
+                    span = slice(offset, offset + chunk)
+                    lh_r_gpu.get(out=res_arrays[r][span])
+                    if do_conj:
+                        lh_rc_gpu.get(out=res_arrays[8 - r][span])
+                    mark("download")
 
             del buf_gpu, lh_r_gpu, lh_rc_gpu
             if not keep_on_gpu:
@@ -1198,6 +1268,9 @@ class CudaBaseFoldCommitment:
             cp.get_default_memory_pool().free_all_blocks()
             self.root, self.levels_0 = _build_merkle_levels_from_residues(res_arrays, N, self._mmap_files)
 
+        if profile:
+            mark("merkle")
+            print(f"TS03 commitment N={N} seconds={timings}", flush=True)
         self._msg_gpu = msg_gpu if keep_on_gpu else None
         if not keep_on_gpu and msg_gpu is not None:
             del msg_gpu

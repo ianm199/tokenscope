@@ -367,7 +367,8 @@ def main():
         delta_lora = (new_A @ new_B).to(hf15_up10_orig.dtype)
         hf15_up10_lora = (hf15_up10_orig + delta_lora).detach().clone()
         lora_max_abs = float(delta_lora.abs().max().item())
-        del logits_l, loss_l, lora_A, lora_B, new_A, new_B, delta_lora
+        del logits_l, loss_l, new_A, new_B, delta_lora
+        lora_A = lora_B = None
         hf15.zero_grad(set_to_none=True)
         torch.cuda.empty_cache()
 
@@ -660,7 +661,7 @@ def main():
             "known_all_zero_forgery_accepted": v_forgery["accepted"],
         },
     }
-    del em15, eng
+    em15 = eng = None
     torch.cuda.empty_cache()
 
     # ==================== 2. Qwen2.5-7B-Instruct ====================

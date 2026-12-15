@@ -16,3 +16,6 @@ paper/*.blg
 paper/*.log
 paper/*.out
 
+webgpu/replay-model/
+
+/audit/

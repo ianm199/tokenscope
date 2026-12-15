@@ -1,0 +1,14 @@
+{
+  "model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+  "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+  "arithmetic": "TS03-SmolLM2-INT8-Q22-f32-v1",
+  "max_positions": 64,
+  "vocab_size": 49152,
+  "files": {
+    "config.json": "8eb740e8bbe4cff95ea7b4588d17a2432deb16e8075bc5828ff7ba9be94d982a",
+    "tokenizer.json": "9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c",
+    "model.safetensors": "5af571cbf074e6d21a03528d2330792e532ca608f24ac70a143f6b369968ab8c"
+  },
+  "tensor_digest": "a44cff00dafde9f3d40e1277734b31196c78ff5a7df25732e1fe4e660dbf602a",
+  "model_weight_digest": "8729e7b6316047e91a1610132a56962c935dfc785e6deb47dc115de4182ec926"
+}

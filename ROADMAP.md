@@ -1,8 +1,12 @@
 # TokenScope Roadmap
 
-## Primary North Star — Real Attached-Proof Demo (`TS03` on `SmolLM2-135M-Instruct`)
+## Current priorities
 
-**Target User Experience:** A GPU server runs a real English-speaking open model (**`SmolLM2-135M-Instruct`**, 30 layers, `135M` parameters; then **`Qwen2.5-0.5B-Instruct`**) and attaches a **~1–3 MB cryptographic proof** (generated in seconds on one GPU). Any browser tab—with **zero GPU and zero downloaded model weights**—verifies the proof in **under 100 ms** in Rust WebAssembly against a pinned 32-byte public weight commitment root, catching `INT4` downgrades, 1-bit deep weight edits, model swaps, and forged output tokens mathematically.
+1. Keep the published SmolLM2 proof reproducible. Require matching packed weights, full score arrays and signed responses in the CPU, T4 and L4 checks.
+2. Keep signed greedy inference distinct from the general replay API. Check client intent, provider identity and the proof in the browser.
+3. Measure proof generation, memory, serialized bytes and verifier cost at the same model, sequence length and number of checked outputs before ranking systems.
+4. Obtain an independent review of the composed soundness argument. The existing component estimates do not establish this bound.
+5. Compare independent device records with and without signed requests in a blinded hardware trial. Report coverage, false alarms and the width of the remaining uncertainty.
 
 ---
 
@@ -23,31 +27,36 @@
 ---
 
 ### Milestone 2 (`TS03-M2`) — Witness Compression & Real-Model Completeness
-*Cuts `SmolLM2-135M` witness footprint to `1.00 GiB` (`30L S=16`, `0.25 GiB` `4L S=16`) and achieves 100% completeness on real trained activations.*
+*Cuts `SmolLM2-135M` witness footprint to `2.00 GiB` (`30L S=16`, `0.25 GiB` `4L S=16`) for the published examples.*
 - [x] **GKR-LogUp (eliminate `W_inv` PCS commitment):** Implemented depth-$\log N$ projective rational-sum binary tree (`tokenscope/ts03_gkr_logup.py`, `crates/tokenscope-core/src/ts03.rs`, GPU kernel in `tokenscope/ts03_cuda_pcs.py`: `0.33 s` for `2^24`, `0.92 s` for `2^26` on L4), completely deleting `W_inv` and `op_inv`.
 - [x] **Virtual range-check complements & general GQA:** Deleted all `_c` slices via virtual 4th GKR-LogUp tree `gkr:u16c` over `B[i] - U16_POOL[i]` (`tokenscope/ts03_layout.py`, `eval_u16_bounds_mle`), and generalized attention QK/PV/scale-bind Sumchecks to arbitrary non-power-of-two GQA ratios (`gqa = 3, 6, 7`, including `SmolLM2-135M` `H=9, H_kv=3`).
 - [x] **Runtime-exact clamping gadgets, real-model bounds & arbitrary `S`:** Added boolean `exp_diff = min(mask*(max_s - score), 65535)` clamping gadget (`ed_clamped`, `ed_ov_lo/hi`), widened real-model bounds (`|h_q12| < 2^30`, `|H| < 2^30`, 2-limb `step_m1`/`qrem_p`/`qrem_m`), and supported arbitrary non-power-of-two `2 <= S <= rope_max_pos`.
-- **Exit Gate (Verified):** Proved real **4-layer truncated `SmolLM2-135M-Instruct`** (`D=576, D_ffn=1536, H=9, H_kv=3, V=49,152, S=16`) on real trained weights and real English tokens (`vectors/honest_smollm2_4l.ts03b`, `1,069.9 KB`, **0 bytes of bundled weights**, `5,009` witness + `99` weight claims) on 1× L4 GPU (`1.76 s` commit, `0.96 s` 4× GKR-LogUp, `1.25 s` witness open), verified in **`44.64 ms`** native Rust and **`79.32 ms`** in `457 KB` WebAssembly against the pinned 32-byte weight digest (`25/25` dual Python+Rust attacks + `3/3` binary attacks + `3/3` honest regimes + `9/9` Cargo tests pass).
+- **Exit Gate (Verified):** Proved real **4-layer truncated `SmolLM2-135M-Instruct`** (`D=576, D_ffn=1536, H=9, H_kv=3, V=49,152, S=16`) on real trained weights and real English tokens (`vectors/honest_smollm2_4l.ts03b`, `1,069.9 KB`, **0 bytes of bundled weights**, `5,010` witness + `99` weight claims) on 1× L4 GPU (`1.76 s` commit, `0.96 s` 4× GKR-LogUp, `1.25 s` witness open), verified in **`44.64 ms`** native Rust and **`79.32 ms`** in `457 KB` WebAssembly against the pinned 32-byte weight digest (`25/25` dual Python+Rust attacks + `3/3` binary attacks + `3/3` honest regimes + `9/9` Cargo tests pass).
 
 ---
 
 ### Milestone 3 (`TS03-M3`) — CUDA GPU Prover for Full 30-Layer `SmolLM2-135M-Instruct`
 *Moves `TS03` proving from Python CPU to NVIDIA GPU so full 30-layer `SmolLM2-135M-Instruct` (`134.5M` params) proves end-to-end on 1× 23 GiB L4 GPU and verifies in browser WebAssembly with zero downloaded weights.*
 - [x] **CUDA `M61`/`F_{p^2}` prover kernels (`tokenscope/ts03_cuda_pcs.py`, `tokenscope/ts03_cuda_sumcheck.py`):** 5-NTT conjugate-symmetric coset-streamed rate-1/8 RS encoder with 512 KB L2-cached factored twiddles (`8×` lower VRAM, `37.5%` fewer NTTs), GPU SHA-256 coset Merkle tree with sequential 8-residue GPU interleaving, GPU GKR-LogUp tree (`0.92 s` for `2^26` on L4), and CUDA matmul / degree-4 scale-bind / degree-3 bilinear Sumcheck accelerators.
-- [x] **Full 30-layer `SmolLM2-135M-Instruct` offline weight commitment:** Pre-committed all `134,515,008` exact-`INT8` parameters (`2^29` `M61` arena = `4.29B` RS codeword points) once on 1× L4 GPU (`123.45 s`) to canonical 32-byte digest `8729e7b6316047e91a1610132a56962c935dfc785e6deb47dc115de4182ec926`.
-- [x] **64-bit-safe `wasm32` BaseFold verifier (`crates/tokenscope-core/src/{basefold.rs,fp2.rs}`):** Fixed 32-bit `usize` codeword overflow at `2^32` RS length (`N = 2^29`), hoisted per-layer inverse roots of unity, and eliminated per-claim heap allocations across `37,342` claims.
+- [x] **Full 30-layer `SmolLM2-135M-Instruct` offline weight commitment:** Pre-committed all `134,515,008` exact-`INT8` parameters (`2^29` `M61` arena = `4.29B` RS codeword points) once on 1× L4 GPU (`111.95 s`) to canonical 32-byte digest `8729e7b6316047e91a1610132a56962c935dfc785e6deb47dc115de4182ec926`.
+- [x] **64-bit-safe `wasm32` BaseFold verifier (`crates/tokenscope-core/src/{basefold.rs,fp2.rs}`):** Fixed 32-bit `usize` codeword overflow at `2^32` RS length (`N = 2^29`), hoisted per-layer inverse roots of unity, and eliminated per-claim heap allocations across `37,343` claims.
 - **Exit Gate (Verified):** Proved real 12-token English completion (`"The capital of France is"` -> `" Paris.\n\nThe capital of France is Paris.\n"`, `S=16`) from full 30-layer **`SmolLM2-135M-Instruct`** on 1× L4 GPU (`vectors/honest_smollm2_30l.ts03b`, **`2.38 MiB` (`2,496,739 B`)**, **0 bytes of bundled weights**, `36,724` witness + `619` weight claims = `37,343` total including embedded `eval_fp`), verified in **`194.93 ms`** native Rust and **`297.7 ms`** warm in `472 KB` WebAssembly against the pinned 32-byte digest (`t=128` rate-1/8 queries: `~106`-bit query soundness, `~85`-bit BCIKS20 fold-phase soundness at `N=2^29` over `F_{p^2}`), rejecting wrong-digest/model-swap, 1-bit bundle flip, forged word (`"Paris"` mutation), live 1-bit `L17` (`down_proj_w[0,351] ^= 1`, changing `344,051/786,432` logits), and live `INT4` downgrade (`" the Latin Kingdom of France.\nsystem\n"`).
 
 ---
 
-### Milestone 4 (`TS03-M4`) — Commit-and-Prove Receipts, Browser Demo & Audits
-*Turns Milestone 3 into an economically deployable commit-and-prove protocol and self-evident public demo, hardened before release.*
-- [x] **Commit-and-prove signed receipts (`eval_fp` + Ed25519):** Implemented `tokenscope/ts03_receipt.py` signing `256`-byte RFC 8032 Ed25519 receipts over `eval_fp = MLE(logits_q14)(r_fp)` (verified bit-exact against RFC 8032 Section 7.1 Test Vector #1, rejecting small-order keys/nonces and integer/JSON malleability), embedded `lm_head:y_q14(r_fp) == eval_fp` directly inside every `TS03` proof (returned natively by Rust/WASM), and built a self-contained fraud-proof adjudicator that runs the real `TS03` verifier on the challenger's `.ts03b` bundle.
-- [x] **Live Browser Attached-Proof Demo (`webgpu/ts03.html` + GitHub Pages `/ts03/`):** Interactive zero-GPU, zero-weight browser demo verifying full 30-layer `SmolLM2-135M-Instruct` (`2.38 MiB`, `37,343` claims) in `472 KB` Rust WebAssembly against a hardcoded 32-byte weight digest, plus 4 live proof tamper buttons and live browser WebCrypto `Ed25519` receipt verification against WASM's proven `eval_fp` (catching live 1-bit `L17` edits and secret `INT4` downgrades).
-- [x] **Gate 2 + Gate 5 Audits:** Completed both an active red-team subagent with executable PoCs and an independent high-effort Fable 5.2 cryptographic audit across the full `TS03` Python + Rust/WASM + `TS03R` stack. Zero breaks in BaseFold, GKR-LogUp, virtual `_c` bounds, or arithmetic gadgets; all critical/high/medium/low integration findings (unconditional autoregressive `seq_tokens`/`gen_tokens` binding, embedded `eval_fp` claim + real verifier inside fraud adjudicator, mandatory digest pinning by default, checked `usize` layout math, strict Ed25519 small-order rejection, and accurate BCIKS20 fold-phase security bounds) fixed and verified (`10/10` Cargo release tests + `29/29` dual Python+Rust attacks + `TS03R` hardening suite + live Chromium CDP checks).
+### Signed disputes
 
----
+- [x] Verify the original TS03R signatures and proof fixtures independently.
+- [x] Pin the exact model files and integer tensor digest before enabling the TS03R2 service.
+- [x] Bind a client nonce and fixed-length greedy output to an Ed25519 signature.
+- [x] Compute the full score fingerprint on the GPU. Preserve all prompt rows.
+- [x] Distinguish invalid evidence, unsupported comparisons, agreement and contradictions in the browser.
+- [x] Support independent replay and optional proof generation from a saved request.
 
-### Milestone 5 (`TS03-M5`) — Scale to `Qwen2.5-0.5B` / `1.5B` & Production Replay Track
-- [ ] **Scale `TS03` to `Qwen2.5-0.5B-Instruct` (`24L`) and `1.5B` (`28L`):** Reuse the Milestone 3 GPU prover directly on larger models; add batched multi-turn folding (`B=16..32`) to amortize public weight openings.
-- [ ] **Production Replay Track (`7B–70B` OpenRouter workloads):** Upgrade deterministic serving from per-channel `INT8` (`+3.65%` PPL) to block-32 `MXINT8` (`E8M0`) + `int64` superaccumulator (`<0.1%` PPL, zero calibration), add continuous-batched `PagedAttention` to `vllm_plugin.py`, and add exact integer `AllReduce` for `TP=2..8` and MoE models.
+### Larger models
+
+- [x] Stream hash outputs in bounded chunks and check CUDA capacity before packing a commitment.
+- [ ] Segment the transform and opening stages. Budget host memory, disk and proof bytes separately.
+- [ ] Design a versioned format for lengths outside the current 32-bit limits. Check agreement in Rust, Python and WASM.
+- [ ] Demonstrate a full proof for Qwen2.5 0.5B before moving to 1.5B. The 7B evidence covers serving and replay.
+- [ ] Evaluate quantization quality and batching on matched workloads. Measure the amortized weight opening separately.

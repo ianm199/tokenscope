@@ -36,7 +36,7 @@ from tokenscope.cuda_exact_ops import (
     launch_swiglu_quant,
 )
 
-SHIFT_W = 22  # Q22 weight scale shift
+from tokenscope.weight_quantization import SHIFT_W, quantize_rows
 
 
 def build_public_luts(device="cuda"):
@@ -82,23 +82,20 @@ def exact_int8_mm(A_i8: torch.Tensor, W_i8: torch.Tensor) -> torch.Tensor:
     return Y_p[:M, :N].contiguous()
 
 
-def quantize_weight_per_channel(w_tensor: torch.Tensor, chunk_rows: int = 32768):
-    N, K = w_tensor.shape
-    dev = w_tensor.device
-    w_i8 = torch.empty((N, K), device=dev, dtype=torch.int8)
-    mult_w = torch.empty((N,), device=dev, dtype=torch.int32)
-    scale_mul = float(1 << SHIFT_W)
-    for r0 in range(0, N, chunk_rows):
-        r1 = min(N, r0 + chunk_rows)
-        # Canonical CPU IEEE-754 float64 division guarantees 0-bit identical weight digests
-        # across CPU, NVIDIA L4 (SM 8.9), NVIDIA T4 (SM 7.5), and vLLM regardless of CUDA reciprocal optimizations.
-        w = w_tensor[r0:r1].detach().to(device="cpu", dtype=torch.float64)
-        amax = w.abs().amax(dim=1, keepdim=True).clamp(min=1e-7)
-        sc = amax / 127.0
-        w_i8[r0:r1] = torch.clamp(torch.round(w / sc), -127, 127).to(dtype=torch.int8).to(dev)
-        mult_w[r0:r1] = torch.clamp(torch.round(sc.squeeze(1) * scale_mul), 1, (1 << 30) - 1).to(dtype=torch.int32).to(dev)
-        del w, amax, sc
-    return w_i8.contiguous(), mult_w.contiguous()
+def quantize_weight_per_channel(w_tensor: torch.Tensor, chunk_rows: int = 32768, *, model_type="qwen2"):
+    """Bound host memory during conversion of vocabulary-sized projections."""
+    rows = w_tensor.shape[0]
+    weights = torch.empty_like(w_tensor, dtype=torch.int8, memory_format=torch.contiguous_format)
+    scales = torch.empty(rows, device=w_tensor.device, dtype=torch.int32)
+    for start in range(0, rows, chunk_rows):
+        part = slice(start, start + chunk_rows)
+        source = w_tensor[part].detach().cpu()
+        if source.dtype == torch.bfloat16:
+            source = source.float()
+        w, mw = quantize_rows(source.numpy(), model_type=model_type)
+        weights[part].copy_(torch.from_numpy(w))
+        scales[part].copy_(torch.from_numpy(mw))
+    return weights, scales
 
 
 def quantize_act_per_token_q14(x_q14: torch.Tensor):
@@ -334,6 +331,7 @@ class ExactInt8QwenModel:
         self.device = device
         self.max_seq_len = max_seq_len
         cfg = hf_model.config
+        model_type = getattr(cfg, "model_type", "qwen2")
         self.model_id = getattr(cfg, "_name_or_path", "unknown")
         self.n_layers = cfg.num_hidden_layers
         self.D = cfg.hidden_size
@@ -389,7 +387,7 @@ class ExactInt8QwenModel:
                 ("down_proj", blk.mlp.down_proj),
             ]:
                 w_src = mod.weight.detach()
-                wi8, mw = quantize_weight_per_channel(w_src)
+                wi8, mw = quantize_weight_per_channel(w_src, model_type=model_type)
                 del w_src
                 ld[f"{pname}_w"] = wi8.to(device)
                 ld[f"{pname}_mw"] = mw.to(device)
@@ -407,27 +405,6 @@ class ExactInt8QwenModel:
                 if mod.bias is not None:
                     mod.bias = None
 
-            # Stacked QKV and Gate/Up views for single-launch fused linear ops (mathematically identical)
-            ld["qkv_w"] = torch.cat([ld["q_proj_w"], ld["k_proj_w"], ld["v_proj_w"]], dim=0).contiguous()
-            ld["qkv_mw"] = torch.cat([ld["q_proj_mw"], ld["k_proj_mw"], ld["v_proj_mw"]], dim=0).contiguous()
-            if any(ld[f"{p}_b"] is not None for p in ("q_proj", "k_proj", "v_proj")):
-                ld["qkv_b"] = torch.cat([
-                    ld[f"{p}_b"] if ld[f"{p}_b"] is not None else torch.zeros_like(ld[f"{p}_mw"])
-                    for p in ("q_proj", "k_proj", "v_proj")
-                ], dim=0).contiguous()
-            else:
-                ld["qkv_b"] = None
-
-            ld["gate_up_w"] = torch.cat([ld["gate_proj_w"], ld["up_proj_w"]], dim=0).contiguous()
-            ld["gate_up_mw"] = torch.cat([ld["gate_proj_mw"], ld["up_proj_mw"]], dim=0).contiguous()
-            if any(ld[f"{p}_b"] is not None for p in ("gate_proj", "up_proj")):
-                ld["gate_up_b"] = torch.cat([
-                    ld[f"{p}_b"] if ld[f"{p}_b"] is not None else torch.zeros_like(ld[f"{p}_mw"])
-                    for p in ("gate_proj", "up_proj")
-                ], dim=0).contiguous()
-            else:
-                ld["gate_up_b"] = None
-
             self.layers.append(ld)
             hf_model.model.layers[l_idx] = None
             if l_idx % 4 == 3:
@@ -436,7 +413,7 @@ class ExactInt8QwenModel:
         torch.cuda.empty_cache()
         self.final_ln_gamma = torch.round(hf_model.model.norm.weight.detach().float() * Q_SCALE).to(torch.int32).to(device).contiguous()
         hasher.update(self.final_ln_gamma.cpu().numpy().tobytes())
-        lm_w, lm_mw = quantize_weight_per_channel(hf_model.lm_head.weight, chunk_rows=32768)
+        lm_w, lm_mw = quantize_weight_per_channel(hf_model.lm_head.weight, model_type=model_type)
         self.lm_head_w = lm_w.to(device)
         self.lm_head_mw = lm_mw.to(device)
         hasher.update(self.lm_head_w.cpu().numpy().tobytes())
@@ -445,7 +422,30 @@ class ExactInt8QwenModel:
 
         self._graph_cache = {}  # (B, id(kv_cache)) -> _DecodeGraphState
         del hf_model
+        self.refresh_stacked_weights()
         torch.cuda.empty_cache()
+
+    @classmethod
+    def from_reference(cls, model, device="cuda"):
+        """Copy the exact proof tensors to the serving device without requantization."""
+        obj = cls.__new__(cls)
+        obj.device = device
+        obj.max_seq_len = len(model.cos_q14)
+        obj.model_digest = model.compute_digest()
+        obj._graph_cache = {}
+        for attr in ("model_id", "n_layers", "D", "D_ffn", "H", "H_kv", "hd", "D_kv",
+                     "gqa", "vocab_size", "rope_theta", "inv_sqrt_hd_q14"):
+            setattr(obj, attr, getattr(model, attr))
+
+        def tensor(a):
+            return None if a is None else torch.tensor(a, device=device).contiguous()
+
+        for attr in ("cos_q14", "sin_q14", "embed_q14", "final_ln_gamma", "lm_head_w", "lm_head_mw"):
+            setattr(obj, attr, tensor(getattr(model, attr)))
+        obj.luts = {k: tensor(v) for k, v in model.luts.items()}
+        obj.layers = [{k: tensor(v) for k, v in layer.items()} for layer in model.layers]
+        obj.refresh_stacked_weights()
+        return obj
 
     def refresh_stacked_weights(self):
         """Re-sync stacked QKV/gate_up views after any in-place weight edit."""
@@ -455,6 +455,7 @@ class ExactInt8QwenModel:
         for ld in self.layers:
             ld["qkv_w"] = torch.cat([ld["q_proj_w"], ld["k_proj_w"], ld["v_proj_w"]], dim=0).contiguous()
             ld["qkv_mw"] = torch.cat([ld["q_proj_mw"], ld["k_proj_mw"], ld["v_proj_mw"]], dim=0).contiguous()
+            ld["qkv_b"] = None
             if any(ld[f"{p}_b"] is not None for p in ("q_proj", "k_proj", "v_proj")):
                 ld["qkv_b"] = torch.cat([
                     ld[f"{p}_b"] if ld[f"{p}_b"] is not None else torch.zeros_like(ld[f"{p}_mw"])
@@ -462,6 +463,7 @@ class ExactInt8QwenModel:
                 ], dim=0).contiguous()
             ld["gate_up_w"] = torch.cat([ld["gate_proj_w"], ld["up_proj_w"]], dim=0).contiguous()
             ld["gate_up_mw"] = torch.cat([ld["gate_proj_mw"], ld["up_proj_mw"]], dim=0).contiguous()
+            ld["gate_up_b"] = None
             if any(ld[f"{p}_b"] is not None for p in ("gate_proj", "up_proj")):
                 ld["gate_up_b"] = torch.cat([
                     ld[f"{p}_b"] if ld[f"{p}_b"] is not None else torch.zeros_like(ld[f"{p}_mw"])
@@ -743,15 +745,19 @@ class ExactInt8QwenModel:
         kv_cache: ExactKVCache = None,
         use_cuda_graph: bool = True,
         return_logits: bool = False,
+        include_prompt_logits: bool = False,
     ):
         """
         Batched exact-INT8 generation with CUDA-Graph decode (0-bit batch-invariant).
-        Returns (gen_tokens_per_seq, finish_reasons_per_seq, optional_logits_per_seq).
+        With return_logits, include_prompt_logits retains the entire TS03 trace of
+        prompt and decode scores. Otherwise only rows predicting outputs are returned.
         """
+        if include_prompt_logits and not return_logits:
+            raise ValueError("include_prompt_logits requires return_logits")
         B = len(prompt_list)
         assert B >= 1
         max_prompt = max(len(p) for p in prompt_list)
-        needed = max_prompt + max_new_tokens + 2
+        needed = max_prompt + max_new_tokens - 1
         if kv_cache is None or kv_cache.batch_size != B or kv_cache.max_seq_len < needed:
             kv = self.allocate_kv_cache(batch_size=B, max_seq_len=max(needed, self.max_seq_len))
         else:
@@ -773,12 +779,12 @@ class ExactInt8QwenModel:
             p_t = p.to(self.device) if isinstance(p, torch.Tensor) else torch.tensor(p, device=self.device, dtype=torch.long)
             if p_t.ndim == 2:
                 p_t = p_t[0]
-            logits_p = self.forward_fused_prefill(p_t, kv_cache=kv, seq_idx=b, pos_offset=0, logits_start=int(p_t.shape[0]) - 1)
+            logits_p = self.forward_fused_prefill(p_t, kv_cache=kv, seq_idx=b, pos_offset=0, logits_start=0 if include_prompt_logits else int(p_t.shape[0]) - 1)
             row = logits_p[-1]
             tok = sample_deterministic_i32(row, self.luts["exp_q14"], seeds[b], 0, temp_q10, top_p_q14)
             gen_seqs[b].append(tok)
             if return_logits:
-                logits_seqs[b].append(row.clone())
+                logits_seqs[b].extend(logits_p.unbind())
             next_toks[b] = tok
             pos_ids[b] = int(p_t.shape[0])
             if eos_token_id is not None and tok == eos_token_id:

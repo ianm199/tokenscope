@@ -1,28 +1,31 @@
 #!/usr/bin/env bash
-# Builds _site/ and updates the local orphan gh-pages branch for GitHub Pages deployment.
-# To publish live on https://ianm199.github.io/tokenscope/:
-#   git push -f origin gh-pages
-# Then enable GitHub Pages -> Source: Deploy from a branch -> Branch: gh-pages / (root).
+# Build the static site and prepare a fast-forward update for git push origin gh-pages.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+if [[ ! -d webgpu/replay-model ]]; then
+  python3 -m scripts.pack_browser "${TS_MODEL_DIR:-$HOME/.cache/tokenscope/12fd25f7}" --download
+fi
+node scripts/test_replay.mjs
 node scripts/build_pages.mjs
 
-TMP_WT="$(mktemp -d /tmp/tokenscope-ghpages-XXXXXX)"
-trap 'git worktree remove -f "$TMP_WT" 2>/dev/null || rm -rf "$TMP_WT"' EXIT
-
-if git show-ref --verify --quiet refs/heads/gh-pages; then
-  git branch -D gh-pages >/dev/null
-fi
-
-git worktree add --orphan -b gh-pages "$TMP_WT" >/dev/null
-cp -a _site/. "$TMP_WT/"
+source_commit=$(git rev-parse --short HEAD)
+tmp=$(mktemp -d)
+git worktree add "$tmp" gh-pages
+trap 'git worktree remove --force "$tmp"' EXIT
 (
-  cd "$TMP_WT"
+  cd "$tmp"
+  git merge --ff-only origin/gh-pages
+  # Keep published WebGPU chunks when the optional WebGPU checkpoint is absent.
+  if [[ ! -f "$ROOT/_site/demo/model/manifest.json" && -d demo/model ]]; then
+    cp -a demo/model "$ROOT/_site/demo/"
+  fi
+  git rm -qr -- .
+  cp -a "$ROOT/_site/." .
   git add -A
-  git commit --author="Ian McLaughlin <50029473+ianm199@users.noreply.github.com>" \
-    -m "Deploy TokenScope GitHub Pages site (demo, auditor, formal paper)" >/dev/null
+  if ! git diff --cached --quiet; then
+    git commit -m "Publish TokenScope from $source_commit"
+  fi
 )
-echo "Updated local orphan branch 'gh-pages' cleanly ($(git rev-parse --short gh-pages))."

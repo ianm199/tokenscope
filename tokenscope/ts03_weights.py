@@ -18,6 +18,7 @@ import hashlib
 import struct
 import numpy as np
 
+from tokenscope.ts03_capacity import check_capacity
 from tokenscope.ts02_field import P, FP2_ZERO, FP2_ONE
 from tokenscope.ts02_sumcheck import WitnessArenaLayout, _next_pow2
 from tokenscope.ts03_basefold import (
@@ -176,6 +177,7 @@ class PublicWeightCommitment:
     ):
         self.arch = extract_ts03_arch(model)
         self.layout = build_ts03_weight_layout(self.arch)
+        check_capacity(self.layout.total_pow2, use_cuda)
 
         D, D_ffn, H, H_kv, V = model.D, model.D_ffn, model.H, model.H_kv, model.vocab_size
         hd = model.hd

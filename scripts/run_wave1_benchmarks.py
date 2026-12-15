@@ -54,7 +54,7 @@ def bench_model(model_id: str, alpha: float = 0.5, fold_v_o: bool = True, batch_
     scales = calibrate_smoothquant(hf, cal_samples, device="cuda")
     apply_smoothquant_inplace(hf, scales, alpha=alpha, fold_v_o=fold_v_o)
     em = ExactInt8QwenModel(hf, max_seq_len=8192, device="cuda")
-    del hf
+    hf = None
     torch.cuda.empty_cache()
 
     int8_ppl, _, _ = eval_wikitext2_full(lambda s: em.forward_fused_prefill(s, kv_cache=None, logits_start=0) / 16384.0, test_ids)

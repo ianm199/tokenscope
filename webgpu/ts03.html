@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TokenScope TS03 — Live Browser Zero-Weight Proof Verifier (Full 30-Layer SmolLM2-135M)</title>
-<meta name="description" content="Verify a real 2.38 MiB zero-weight cryptographic proof of full 30-layer SmolLM2-135M-Instruct (134.5M params) inference live in your browser in ~245 ms via Rust WebAssembly — zero GPU, zero downloaded model weights.">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="icon" href="data:,">
+<title>Would you notice if your AI changed? · TokenScope</title>
+<meta name="description" content="Check a signed AI answer against a 30-layer inference proof. Try eight single-bit edits to one weight. Your browser verifies the proof without downloading the model.">
 <style>
 :root {
   --bg: #fbfaf7; --fg: #181a1f; --muted: #565d68; --line: #e2dfd7; --card: #ffffff; --subtle: #f4f2ec;
@@ -31,13 +31,8 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14.5px/1.55 var
 .wrap { max-width: 1060px; margin: 0 auto; padding: 28px 20px 72px; display: flex; flex-direction: column; gap: 24px; }
 nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 14px; }
 .logo { font: 700 18px var(--display); color: var(--fg); text-decoration: none; display: inline-flex; align-items: center; gap: 9px; }
-.logo-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
-.nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
-.nav-links a { font: 500 12.5px var(--mono); color: var(--muted); text-decoration: none; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); }
-.nav-links a:hover, .nav-links a.active { color: var(--fg); border-color: var(--accent); }
 
-.hero { display: flex; flex-direction: column; gap: 10px; }
-.eyebrow { font: 600 11.5px var(--mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
+
 h1 { font: 700 clamp(1.7rem, 3.6vw, 2.35rem)/1.14 var(--display); margin: 0; letter-spacing: -0.02em; }
 h2 { font: 600 1.18rem var(--display); margin: 0; }
 .lead { font-size: 15px; color: var(--muted); max-width: 880px; margin: 0; }
@@ -107,41 +102,297 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 footer { border-top: 1px solid var(--line); padding-top: 16px; font: 12px var(--mono); color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 footer a { color: var(--accent); text-decoration: none; }
+.live { margin:16px 0; font-size:14px }
+.live summary { cursor:pointer; font-weight:600 }
+.live label { display:block; margin:14px 0 }
+.live input,.live textarea { display:block; box-sizing:border-box; width:100%; margin-top:6px; padding:9px; border:1px solid var(--line); color:inherit; background:transparent; font:13px var(--mono) }
+:root {
+ --teal:#086b64;--rust:#b14725;--bluebg:#e1f2ef;--orangebg:#ffebdc;
+ --bg:#faf9f5;--fg:#1b292b;--muted:#516063;--line:#d7dcd6;--card:#fff;--subtle:#f1f3ef;
+ --body:system-ui,sans-serif;--display:var(--body);--serif:Georgia,serif;
+}
+@media(prefers-color-scheme:dark){
+ :root {--teal:#73d6c5;--rust:#ffab84;--bluebg:#123832;--orangebg:#43291e;--bg:#101718;--fg:#f3f3eb;--muted:#aabbb8;--line:#334444;--card:#182122;--subtle:#222f30}
+}
+[hidden]{display:none!important}
+.sr{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+.wrap{max-width:980px;padding:19px 26px 64px;gap:20px}
+.wrap>*,.subcard,.kpi{min-width:0;overflow-wrap:anywhere}
+nav {padding-bottom:16px}
+.logo{font-size:20px;letter-spacing:-.7px}
+.links,.below,.actions,.switches,#bit-controls,#byte,.spread,.tools,#suggestions,#checks,#load{display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap}
+.links{gap:23px}
+a {color:var(--teal);text-underline-offset:4px}
+.links a,.below a {text-decoration:none;font-size:14px;font-weight:550}
+.links a{color:var(--muted)}
+a:hover{text-decoration:underline}
+:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
+.intro{text-align:center;padding:15px 0 7px}
+h1,.chapter h2{font:500 clamp(36px,4.8vw,54px)/1.07 var(--serif);letter-spacing:-.045em;text-wrap:balance}
+.intro p,.chapter>p,#signed>p,#custom-notice p{font:400 18px/1.54 var(--body);color:var(--muted);max-width:66ch;margin:15px 0}
+.intro p{max-width:64ch;margin:15px auto 0;text-wrap:pretty}
+.desk,.figure{border:1px solid var(--line);border-radius:18px;background:var(--card);padding:28px 38px;box-shadow:0 7px 20px #222c3010}
+.desk{background:radial-gradient(circle at center,color-mix(in srgb,var(--line),transparent 44%) .7px,transparent .8px) 0 0/16px 16px,var(--card)}
+.stage{display:flex;align-items:center;gap:10px;font-weight:650;letter-spacing:-.02em;font-size:16px}
+.stage b{display:inline-grid;place-items:center;width:25px;height:25px;color:var(--card);background:var(--fg);border-radius:50%;font:600 13px var(--mono);flex:none}
+.desk .stage{justify-content:center}
+#compose{max-width:630px;margin:16px auto 0}
+.input{display:flex;align-items:center;background:var(--card);box-shadow:0 3px 10px #1827290c;border:1.5px solid var(--fg);border-radius:11px;padding:5px;gap:6px}
+#prompt{width:100%;min-width:0;padding:8px 12px;font:500 21px var(--serif);background:none;color:var(--fg);border:0}
+button{font:550 14px var(--body);border-radius:7px}
+#send,button.action,button.primary{padding:11px 17px;white-space:nowrap;background:var(--teal);color:var(--card);border-color:transparent}
+#send:hover,button.action:hover{filter:brightness(1.12)}
+#suggestions{margin-top:10px;gap:6px;font-size:13px;color:var(--muted)}
+#suggestions button,.below button {background:var(--card);font-size:13px;color:var(--muted);padding:4px 10px;border-radius:20px}
+#suggestions button[aria-pressed=true],#steps button[aria-pressed=true]{background:var(--fg);color:var(--card);border-color:var(--fg)}
+#hint,.caption,.meta,#checks,#scale,#trace-note,#edit-note,#layer-readout{color:var(--muted);font-size:13px;line-height:1.5}
+#hint{font-size:12px;text-align:center;margin:8px 0 0}
+#load {padding:14px}
+#load progress {width:min(420px,65%);accent-color:var(--teal);height:14px}
+.fork{display:block;width:100%;height:37px;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round;margin:5px 0}
+.lanes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.lane{--ink:var(--teal);--tint:var(--bluebg);text-align:center;min-width:0;padding-inline:12px}
+.lane.alt{--ink:var(--rust);--tint:var(--orangebg)}
+.machine{display:flex;align-items:center;justify-content:center;gap:14px;margin:8px 0 16px;text-align:left}
+.machine svg{display:block;width:76px;height:63px}
+.lane h3{font:650 18px/1.28 var(--body);letter-spacing:-.03em;color:var(--ink);margin:0}
+.machine small{display:block;color:var(--muted);font-size:13px;margin-top:3px}
+.answer{position:relative;white-space:pre-line;text-align:left;background:var(--tint);border:1px solid color-mix(in srgb,var(--ink),transparent 75%);border-radius:12px;padding:16px 20px;font:500 21px/1.4 var(--serif);min-height:94px;overflow-wrap:anywhere}
+.answer::before{content:"";position:absolute;left:calc(50% - 8px);top:-9px;width:15px;height:15px;background:var(--tint);border-left:inherit;border-top:inherit;transform:rotate(45deg)}
+.answer .newline + .newline {display:none}
+#offline{align-self:center;font-weight:600}
+.answer .diff{background:color-mix(in srgb,var(--ink),transparent 82%);box-decoration-break:clone}
+.takeaway{font-size:18px;line-height:1.42;font-weight:600;letter-spacing:-.025em;text-align:center;margin:20px 0 12px;text-wrap:balance}
+.below{gap:18px}
+#other{color:var(--rust)}
+#edit-tools{margin-top:16px;border-top:1px solid var(--line);padding-top:16px}
+#byte,.switches {gap:3px}
+#byte button {font:600 15px var(--mono);padding:8px}
+#edit-tools button[aria-pressed=true]{color:var(--rust);border-color:var(--rust);background:var(--orangebg)}
+#edit-note{margin:0}
+.chapter,.notes,.tool-drawer {max-width:820px;margin:auto;scroll-margin-top:24px}
+.chapter{padding:56px 0 4px}
+.chapter .stage{color:var(--teal)}
+.chapter h2{font-size:clamp(30px,4vw,40px);margin:16px 0}
+.figure{padding:25px 28px;margin:24px 0 14px}
+.spread{justify-content:space-between}
+#steps{display:flex;flex-wrap:wrap;gap:5px;margin:12px 0}
+#steps button{font:500 15px var(--mono);background:var(--subtle);padding:7px 9px;min-width:32px}
+#context{text-align:center;padding:14px 12px;font:19px/1.5 var(--serif);color:var(--muted);overflow-wrap:anywhere}
+#context strong{color:var(--fg)}
+#scores .lane {text-align:left;padding:0 18px 0 0}
+#scores .alt {padding:0 0 0 18px}
+.rank{position:relative;isolation:isolate;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 10px;margin:8px 0;border-radius:5px;font-size:15px;color:var(--muted);background:var(--subtle)}
+.rank span{min-width:0;overflow-wrap:anywhere}
+.rank::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--size);background:var(--tint);border-left:3px solid var(--ink);border-radius:5px;z-index:-1;opacity:.65}
+.rank:first-child{font-weight:700;color:var(--ink)}
+.rank:first-child::before{opacity:1}
+.rank code {font-size:13px}
+#insight{font-size:16px;margin:14px 0 6px;font-weight:600}
+summary{font-weight:600;cursor:pointer;padding:8px 0}
+#trace{margin:10px 0}
+#trace p{color:var(--muted)}
+#layers {display:grid;grid-template-columns:repeat(30,1fr);gap:3px}
+#layers button{position:relative;height:74px;padding:0;border:0;background:var(--subtle);border-radius:3px;overflow:hidden}
+#layers button::before{content:"";position:absolute;inset:auto 0 0;background:var(--teal);height:var(--level)}
+#layers button.edited{border-top:3px solid var(--rust)}
+#layers button[aria-pressed=true]{outline:1px solid var(--fg);outline-offset:1px}
+.axis{display:grid;grid-template-columns:repeat(30,1fr);margin:5px 0;color:var(--muted);font:11px var(--mono)}
+.axis span:first-child{grid-column:span 6}
+.axis span:nth-child(2){grid-column:18;text-align:center}
+.axis span:last-child{grid-column:29/31;text-align:right}
+.document{width:42px;height:50px;border:2px solid var(--ink);border-radius:4px;background:repeating-linear-gradient(0deg,var(--ink) 0 2px,transparent 2px 7px) center/24px 28px no-repeat,var(--tint);margin:0 auto 12px;transform:rotate(-6deg)}
+.alt .document{transform:rotate(6deg)}
+.lane p{margin:4px 0 12px;color:var(--muted)}
+.stamp{font:500 13px/1.5 var(--mono);overflow-wrap:anywhere;background:var(--tint);color:var(--ink);padding:10px 6px;border-radius:6px}
+.merge{color:var(--muted);margin:12px 0}
+.result{text-align:center;padding:15px;border-radius:9px;font-size:17px;background:var(--subtle)}
+.result.good{background:var(--bluebg);color:var(--teal)}
+.result.bad{background:var(--orangebg);color:var(--rust)}
+#outcome{font:600 12px var(--mono);letter-spacing:.06em;margin-bottom:5px}
+#checks{margin:10px 0 18px;font-weight:400}
+#signed>.caption{font-size:14px}
+.notes,.tool-drawer{width:100%;border-top:1px solid var(--line);padding:14px 0;font-size:15px}
+.notes pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.tool-drawer>*{margin-bottom:12px}
+#provider{scroll-margin-top:12px}
+#error-message {text-align:center;color:var(--bad)}
+@media(max-width:730px){
+ .wrap{padding:13px 15px 30px;gap:12px}
+ .links{gap:10px}.links a{font-size:12px}.links a:last-child{display:none}
+ .logo{font-size:16px;gap:5px}.logo svg{width:23px}
+ nav{padding-bottom:12px}
+ .intro{padding:10px 0}
+ .intro p,.chapter>p,#signed>p,#custom-notice p{font-size:16px;margin:10px 0}
+ .desk,.figure{padding:18px 12px;border-radius:13px}
+ .stage{font-size:14px;gap:7px}
+ #prompt{font-size:17px;padding:8px 4px}
+ #send{padding:9px 11px;font-size:13px}
+ #suggestions{gap:4px}#suggestions span{display:none}#suggestions button{font-size:12px;padding:5px 7px}
+ .lane{padding-inline:4px}.lane h3{font-size:15px}
+ .machine{flex-direction:column;gap:6px;text-align:center}
+ .machine svg{width:54px;height:44px}.machine small{font-size:11px}
+ .answer{font-size:17px;padding:12px 9px;line-height:1.36}
+ .takeaway{font-size:16px;margin:16px 0 10px}
+ .below{gap:9px}.below a{order:-1;width:100%;text-align:center}
+ .chapter{padding-top:36px}
+ #scores .lane{padding-right:5px}#scores .alt{padding-left:5px}
+ .rank{flex-wrap:wrap;font-size:13px;padding:7px 5px;gap:4px}
+ .rank code,.stamp{font-size:11px}
+ .lane p{font-size:13px}
+ #checks{gap:5px}
+ #steps button{font-size:13px;padding:6px 7px}
+}
 </style>
 </head>
 <body>
 <div class="wrap">
   <nav>
-    <a class="logo" href="../"><span class="logo-dot"></span>TokenScope</a>
-    <div class="nav-links">
-      <a href="../">Home</a>
-      <a class="active" href="./">Live 30L Verifier</a>
-      <a href="../paper/">Paper</a>
-      <a href="../spec/SPEC.md">Spec</a>
-      <a href="https://github.com/ianm199/tokenscope">GitHub</a>
-    </div>
+    <a class="logo" href="../"><svg width="31" height="28" viewBox="0 0 31 28" aria-hidden="true"><path d="M2 18l13 7 14-7M2 12l13 7 14-7" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M1 7l14-7 15 7-15 7Z" fill="var(--teal)"/></svg>TokenScope</a>
+    <div class="links"><a href="#scores">Scores</a><a href="#proof">Proof</a><a href="#tools">Verifier</a><a href="https://github.com/ianm199/tokenscope">GitHub ↗</a></div>
   </nav>
+  <header class="intro">
+    <h1>Would you notice if your AI changed?</h1>
+    <p>Your provider promises a particular model. We changed one binary digit in one of its 135 million weights. Can you spot the difference?</p>
+  </header>
 
-  <section class="hero">
-    <div class="eyebrow">TS03 Zero-Weight Cryptographic Proof of Inference &middot; Full 30-Layer SmolLM2-135M-Instruct</div>
-    <h1>Verify Full 30-Layer LLM Inference in Your Browser — Zero Weights Downloaded</h1>
-    <p class="lead">
-      Your browser downloads a <code>2.38 MiB</code> cryptographic proof (<code>0 bytes</code> of model weights) and checks all <strong>37,343</strong> algebraic Transformer claims across all 30 layers of <strong>HuggingFaceTB/SmolLM2-135M-Instruct</strong> (<code>134,515,008</code> parameters) in compiled Rust WebAssembly against one hardcoded 32-byte offline weight root.
-    </p>
+  <main>
+  <section id="try">
+    <div class="desk">
+      <div class="stage"><b>1</b> Give both models the same prompt</div>
+      <form id="compose">
+        <label for="prompt" class="sr">Write the beginning of a sentence</label>
+        <div class="input"><input id="prompt" placeholder="Start a sentence…" autocomplete="off" spellcheck="false" maxlength="420" value="The capital of France is"><button id="send" disabled>Run both</button></div>
+        <div id="suggestions"><span>Try</span><button type="button" data-example="0">France</button><button type="button" data-example="1">Japan</button><button type="button" data-example="2">The cat</button><button type="button" data-example="3">Roses</button><button type="button" id="write">Your own…</button></div>
+        <div id="hint" role="status">Preparing the examples…</div>
+      </form>
+      <div id="load" hidden><progress max="100" aria-label="Downloading model"></progress><button id="cancel">Cancel</button></div>
+      <div id="map" hidden>
+        <svg class="fork" viewBox="0 0 800 48" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M400 0 v5 Q400 16 385 16 H212 Q200 16 200 28 V45" stroke="var(--teal)"/>
+          <path d="M400 0 v5 Q400 16 415 16 H588 Q600 16 600 28 V45" stroke="var(--rust)"/>
+          <path d="M194 38l6 7 6-7" stroke="var(--teal)"/><path d="M594 38l6 7 6-7" stroke="var(--rust)"/>
+        </svg>
+        <div class="lanes">
+          <div class="lane">
+            <div class="machine"><div id="left-model"></div><div><h3>Original model</h3><small>SmolLM2 · 135M</small></div></div>
+            <div id="proof-tokens" class="answer"></div>
+          </div>
+          <div class="lane alt">
+            <div class="machine"><div id="right-model"></div><div><h3 id="label-b">One bit changed</h3><small id="run-label"></small></div></div>
+            <div id="run-tokens" class="answer"></div>
+          </div>
+        </div>
+        <div class="takeaway" id="takeaway"></div>
+        <div class="below">
+          <button id="restore">Undo the edit</button>
+          <a href="#scores">Look inside the answer ↓</a>
+          <button id="other" aria-expanded="false" aria-controls="edit-tools">Try another edit</button>
+        </div>
+        <div class="tools" id="edit-tools" hidden>
+          <div class="switches">
+            <button data-mode="original">Original</button>
+            <button data-mode="bit">One bit</button>
+            <button data-mode="int4">INT4</button>
+          </div>
+          <div id="bit-controls">
+            <span id="weight"></span>
+            <div id="byte" role="group" aria-label="Select a bit"></div>
+          </div>
+          <button id="load-edits" hidden>Load all edits · 195 MB</button><p id="edit-note"></p>
+        </div>
+      </div>
+    </div>
   </section>
 
+  <article id="story" hidden>
+    <section class="chapter" id="scores">
+      <div class="stage"><b>2</b> Look inside one choice</div>
+      <h2 id="score-heading">How can the same word win twice?</h2>
+      <p>A model writes one piece of text at a time. Each piece is a <em>token</em>. At each step, both models score 49,152 possibilities. Here they always pick the highest score.</p>
+      <div class="figure">
+        <div class="spread"><strong>Pick a token to inspect</strong><span class="meta" id="step-label"></span></div>
+        <div id="steps"></div>
+        <div id="context"></div>
+        <div class="lanes">
+          <div class="lane"><h3>Original scores</h3><div id="rank-a"></div></div>
+          <div class="lane alt"><h3 id="rank-label">Edited scores</h3><div id="rank-b"></div></div>
+        </div>
+        <div id="insight" aria-live="polite"></div>
+        <p id="limit" hidden>This edit left every score unchanged. This answer alone gives you no way to tell that a weight changed.</p>
+        <div class="caption" id="scale"></div>
+      </div>
+      <details id="trace">
+        <summary><span id="changed"></span> <span id="score-caption"></span> · Explore the layers</summary>
+        <p>Each of the 30 layers updates a list of numbers. The bars show the fraction that changed in each layer’s output. Select a layer for the exact count.</p>
+        <div id="layers" role="group" aria-label="Layer changes"></div>
+        <div class="axis"><span>Layer 0</span><span>17</span><span>29</span></div>
+        <div id="layer-readout"></div>
+        <p id="trace-note"></p>
+      </details>
+    </section>
+
+    <section class="chapter" id="proof">
+      <div class="stage"><b>3</b> Check the provider’s claim</div>
+      <h2>Can you check the answer without the model?</h2>
+      <div id="custom-notice" hidden>
+        <p id="local-message"></p>
+        <p>A proof covers a specific prompt and answer. The signed example below is available for the France prompt.</p>
+        <button class="action" id="back-proof">Check the France example</button>
+      </div>
+      <div id="signed">
+        <p>Suppose the provider says it used the original model. It signs a receipt with the reply and a short summary of the scores. We call this summary a <em>fingerprint</em>.</p>
+        <p>Someone with the original weights can make a mathematical proof of what the model would produce. Your browser checks the proof and the signature separately. A valid signature tells you who signed the receipt. Comparing the fingerprints tells you whether the signed scores agree with the proof.</p>
+        <div class="figure proof-figure">
+          <div class="lanes">
+            <div class="lane">
+              <div class="document" aria-hidden="true"></div>
+              <h3>Independent proof</h3><p>What the model predicts</p>
+              <div class="stamp" id="proof-fp"></div>
+            </div>
+            <div class="lane alt">
+              <div class="document" aria-hidden="true"></div>
+              <h3>Signed receipt</h3><p>What the provider claims</p>
+              <div class="stamp" id="run-fp"></div>
+            </div>
+          </div>
+          <svg class="fork merge" viewBox="0 0 800 48" preserveAspectRatio="none" aria-hidden="true"><path d="M200 0v10Q200 22 212 22H388Q400 22 400 34V43M600 0v10Q600 22 588 22H412Q400 22 400 34M394 37l6 7 6-7" stroke="currentColor"/></svg>
+          <div class="result" role="status"><div id="outcome"></div><strong id="explain"></strong></div>
+          <div id="checks"></div>
+          <div class="actions"><button id="repeat" class="action">Verify again</button><button id="compare-original">Compare the original</button></div>
+        </div>
+        <p class="caption">Anyone can sign with the public test key. Different fingerprints establish a contradiction. A match leaves open whether the signer reused cached scores.</p>
+      </div>
+    </section>
+  </article>
+  </main>
+  <div id="error-message" role="alert" hidden></div>
+  <details class="notes">
+    <summary>Technical details and reproducible data for the France example</summary>
+    <p><strong>Your browser verifies the original model’s proof.</strong> It checks 12 greedy token choices and a fingerprint of the scores across 16 positions. The model is a pinned integer version of SmolLM2-135M-Instruct. The five prompt tokens and the first eleven generated tokens supply the 16 inputs. The final input predicts the twelfth token. The proof was generated in advance.</p>
+    <p><strong>The demo signer claims every run came from that model.</strong> The browser checks the Ed25519 signature with a public test key. It compares token IDs first. When they match, it compares the signed fingerprint against the proof. A mismatch exposes a false claim. Someone could still sign cached results. The proof alone cannot identify which weight changed.</p>
+    <p><strong>The chart comes from a separate CPU replay.</strong> We changed the byte at <code>layers[17].down_proj_w[0,351]</code>. Each bit button selects one recorded edit of the same byte. A bit is one binary digit of this number. Four edits preserved every token. The other four changed the reply. INT4 rounds projection weights to 15 levels. The signature covers token IDs and the score fingerprint. The original edit, layer measurements and number of changed scores require the replay to reproduce.</p>
+    <p>The demo key is public and anyone can sign a sample. Device identity, execution time and the complete security bound remain open. Check the original proof and try your own provider key below.</p>
+    <div class="btn-row"><a download="honest_smollm2_30l.ts03b" href="./wasm/honest_smollm2_30l.ts03b">Download proof</a><a download="one-bit.json" href="./wasm/one-bit.json">Download all runs</a><a href="https://github.com/ianm199/tokenscope">Source repository</a></div>
+    <p>From the project root, run the following command with Python and NumPy. It downloads the pinned checkpoint once and checks every record.</p>
+    <pre>python3 -m scripts.replay_one_bit ./smol --download</pre>
+    <details><summary>Inspect this signed receipt and the proof result</summary><pre id="experiment-data"></pre></details>
+  </details>
+  <a id="offline" href="./tokenscope.html" download>Save the four examples and verifier for offline use (4 MB)</a>
+  <details class="tool-drawer" id="tools"><summary>Advanced verifier · Upload a proof or signed receipt</summary>
+  <div class="spread"><a href="#provider">Check your own receipt</a></div>
   <section class="kpis">
     <div class="kpi"><div class="k">Model Proved</div><div class="v">30L &middot; 134.5M</div><div class="s">SmolLM2-135M-Instruct (GQA 9:3)</div></div>
     <div class="kpi"><div class="k">Bundled Weights</div><div class="v">0 bytes</div><div class="s">2.38 MiB proof vs 257 MB weights</div></div>
     <div class="kpi"><div class="k">Browser WASM Verify</div><div class="v" id="kpi-ms">loading…</div><div class="s" id="kpi-claims">36,724 witness + 619 weight claims</div></div>
-    <div class="kpi"><div class="k">Commit-and-Prove Receipt</div><div class="v">256 bytes</div><div class="s">Ed25519 + MLE(logits)(r_fp)</div></div>
+    <div class="kpi"><div class="k">12-token signed receipt</div><div class="v">288 bytes</div><div class="s">TS03R2 live · 256 bytes archived</div></div>
   </section>
 
   <!-- Panel 1: Live WASM TS03 Zero-Weight Proof Verifier -->
   <section class="panel">
     <div class="panel-head">
-      <h2>1. Live Rust WebAssembly <code>TS03</code> Proof Verifier (Full 30-Layer SmolLM2-135M)</h2>
-      <span class="badge accent" id="wasm-status">Loading 461 KB WASM…</span>
+      <h2>Verify a proof or change its bytes</h2>
+      <span class="badge accent" id="wasm-status">Loading 472 KB WASM…</span>
     </div>
 
     <div class="transcript-box">
@@ -152,9 +403,9 @@ footer a { color: var(--accent); text-decoration: none; }
       <div class="digest-line">
         <strong>Pinned 32-Byte Weight Digest:</strong> <span id="txt-digest">8729e7b6316047e91a1610132a56962c935dfc785e6deb47dc115de4182ec926</span>
       </div>
-      <div class="digest-line">
-        <strong>Protocol:</strong> Rate-1/8 BaseFold PCS over M61 / F<sub>p²</sub> (t=128 fixed queries, ~106-bit query soundness, ~85-bit BCIKS20 fold-phase soundness at N=2<sup>29</sup>) + 4 GKR-LogUp projective rational trees (zero W<sub>inv</sub>) + exact causal-softmax clamping, argmax &amp; embedded <code>eval_fp</code> binding.
-      </div>
+      <details><summary>Protocol details</summary><div class="digest-line">
+        <strong>Protocol</strong> Rate-1/8 BaseFold PCS over M61 / F<sub>p²</sub> (t=128 fixed queries, component estimates only, full security bound open) + 4 GKR-LogUp projective rational trees (zero W<sub>inv</sub>) + exact causal-softmax clamping, argmax &amp; embedded <code>eval_fp</code> binding.
+      </div></details>
     </div>
 
     <div class="btn-row">
@@ -167,11 +418,11 @@ footer a { color: var(--accent); text-decoration: none; }
 
     <div class="verdict-box" id="verdict-box">
       <div class="verdict-title" id="verdict-title">Initializing Rust/WASM verifier…</div>
-      <div class="verdict-meta" id="verdict-meta">Fetching tokenscope_core.wasm (461 KB) and honest_smollm2_30l.ts03b (2.38 MiB, 0 B weights).</div>
+      <div class="verdict-meta" id="verdict-meta">Fetching tokenscope_core.wasm (472 KB) and honest_smollm2_30l.ts03b (2.38 MiB, 0 B weights).</div>
     </div>
 
     <label class="dropzone" id="dropzone">
-      Drop or click to verify any custom <code>.ts03b</code> proof bundle locally in Rust WebAssembly
+      Choose a custom <code>.ts03b</code> proof bundle to verify locally
       <input type="file" id="file-input" accept=".ts03b" style="display:none">
     </label>
   </section>
@@ -179,19 +430,30 @@ footer a { color: var(--accent); text-decoration: none; }
   <!-- Panel 2: Live WebCrypto Ed25519 Commit-and-Prove Receipts & Fraud Proofs -->
   <section class="panel">
     <div class="panel-head">
-      <h2>2. Commit-and-Prove Signed Receipts (<code>TS03R</code>, 256 Bytes) &amp; Live Fraud Proofs</h2>
+      <h2 id="provider">Check a signed receipt against a proof</h2>
       <span class="badge accent" id="rcpt-status">Native Browser WebCrypto Ed25519</span>
     </div>
     <p style="margin:0;color:var(--muted);font-size:13.8px;">
-      Attaching a full proof to every response costs GPU proving time. Commit-and-prove signs a <strong>256-byte</strong> Ed25519 receipt over <code>eval_fp = MLE(logits_q14)(r_fp)</code> on every call (zero stored witness). Any third party can challenge a response after the fact and verify fraud against the pinned <code>TS03</code> proof.
+      The T4 example checks an HTTP response from a separate test key against the archived 30-layer proof. The archived examples use a public demo key. The live verifier accepts a separate, independently pinned provider key. A consistent receipt establishes agreement with the proof. Device identity and execution time remain unverified.
     </p>
 
     <div class="btn-row">
-      <button class="primary" id="btn-rcpt-honest" disabled>Inspect Honest Receipt</button>
-      <button class="danger" id="btn-rcpt-l17" disabled>Live Attack: 1-Bit Layer-17 Weight Flip</button>
-      <button class="danger" id="btn-rcpt-int4" disabled>Live Attack: Secret INT4 Downgrade</button>
+      <button class="primary" id="btn-t4" disabled>Verify signed T4 response</button>
+      <button id="btn-rcpt-honest" disabled>Check archived TS03R</button>
+      <button class="danger" id="btn-rcpt-l17" disabled>Layer 17 weight edit</button>
+      <button class="danger" id="btn-rcpt-int4" disabled>INT4 downgrade</button>
     </div>
 
+    <details class="live">
+      <summary>Verify a live TS03R2 receipt</summary>
+      <label>Provider public key from a trusted source<input id="live-key" placeholder="64 lowercase hex digits"></label>
+      <label>Original client request<textarea id="live-request" rows="3"></textarea></label>
+      <label>Signed receipt from /v1/ts03/completions<textarea id="live-receipt" rows="5"></textarea></label>
+      <label>Optional TS03 proof for this request. Leave blank for the archived Paris proof.
+        <input id="live-proof" type="file" accept=".ts03b">
+      </label>
+      <button class="primary" id="btn-live" disabled>Verify live receipt</button>
+    </details>
     <div class="verdict-box" id="rcpt-verdict-box">
       <div class="verdict-title" id="rcpt-verdict-title">Loading 30L receipt test vectors…</div>
       <div class="verdict-meta" id="rcpt-verdict-meta"></div>
@@ -199,7 +461,7 @@ footer a { color: var(--accent); text-decoration: none; }
 
     <div class="grid2">
       <div class="subcard">
-        <h3>Signed Receipt Payload (256 B wire)</h3>
+        <h3>Signed receipt</h3>
         <div class="mono-block" id="rcpt-json">loading…</div>
       </div>
       <div class="subcard">
@@ -209,55 +471,60 @@ footer a { color: var(--accent); text-decoration: none; }
     </div>
   </section>
 
+  </details>
   <footer>
     <span>TokenScope TS03 &middot; Zero-dependency Rust/WASM verifier (<code>crates/tokenscope-core</code>)</span>
     <span><a href="../">Home</a> &middot; <a href="../paper/">Paper</a> &middot; <a href="https://github.com/ianm199/tokenscope">Source Code</a></span>
   </footer>
 </div>
 
+<script src="./ts03-receipt.js"></script>
 <script>
 const PINNED_SMOLLM2_30L_DIGEST = "8729e7b6316047e91a1610132a56962c935dfc785e6deb47dc115de4182ec926";
 const WASM_PATH = "./wasm/tokenscope_core.wasm";
 const BUNDLE_PATH = "./wasm/honest_smollm2_30l.ts03b";
-const META_PATH = "./wasm/honest_smollm2_30l_meta.json";
 const RCPT_PATH = "./wasm/smollm2_30l_receipts_and_attacks.json";
+
+const assets = JSON.parse(document.getElementById("assets")?.textContent || "null");
+if (assets) {
+  document.getElementById("offline").hidden = true;
+  for (const link of document.querySelectorAll(".notes a[download]")) {
+    link.href = "data:application/octet-stream;base64," + assets[link.getAttribute("href")];
+  }
+}
+
+async function asset(path) {
+  if (assets) return new Response(Uint8Array.from(atob(assets[path]), (ch) => ch.charCodeAt(0)));
+  const response = await fetch(path);
+  if (!response.ok) throw Error("Could not load " + path);
+  return response;
+}
 
 let wasmExports = null;
 let honestBundle = null;
-let meta30 = null;
 let rcptData = null;
 let verified30lRes = null;
 
-function hexToBytes(hex) {
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return out;
-}
-
 function runWasmVerify(bytes, expectedDigest) {
-  const { memory, ts_alloc, ts_dealloc, ts_verify_ts03_bundle_with_digest, ts_verify_ts03_bundle, ts_result_ptr } = wasmExports;
+  if (!hex32.test(expectedDigest)) throw Error("Expected a pinned digest");
+  const { memory, ts_alloc, ts_dealloc, ts_verify_ts03_bundle_with_digest, ts_result_ptr } = wasmExports;
+  const digest = new TextEncoder().encode(expectedDigest);
   const bPtr = ts_alloc(bytes.length);
-  new Uint8Array(memory.buffer, bPtr, bytes.length).set(bytes);
-  let outLen = 0;
-  let t0 = performance.now();
-  if (expectedDigest) {
-    const digBytes = new TextEncoder().encode(expectedDigest);
-    const dPtr = ts_alloc(digBytes.length);
-    new Uint8Array(memory.buffer, dPtr, digBytes.length).set(digBytes);
-    t0 = performance.now();
-    outLen = ts_verify_ts03_bundle_with_digest(bPtr, bytes.length, dPtr, digBytes.length);
-    const dt = performance.now() - t0;
-    const json = new TextDecoder().decode(new Uint8Array(memory.buffer, ts_result_ptr(), outLen));
+  const dPtr = ts_alloc(digest.length);
+  try {
+    new Uint8Array(memory.buffer, bPtr, bytes.length).set(bytes);
+    new Uint8Array(memory.buffer, dPtr, digest.length).set(digest);
+    const start = performance.now();
+    const size = ts_verify_ts03_bundle_with_digest(bPtr, bytes.length, dPtr, digest.length);
+    const dt = performance.now() - start;
+    const json = new TextDecoder().decode(new Uint8Array(memory.buffer, ts_result_ptr(), size));
+    const res = JSON.parse(json);
+    if (res.spec_version !== "TS03")
+      return { dt, res: { accepted: false, failed_check: "Expected TS03B" } };
+    return { dt, res };
+  } finally {
     ts_dealloc(bPtr, bytes.length);
-    ts_dealloc(dPtr, digBytes.length);
-    return { dt, res: JSON.parse(json) };
-  } else {
-    t0 = performance.now();
-    outLen = ts_verify_ts03_bundle(bPtr, bytes.length);
-    const dt = performance.now() - t0;
-    const json = new TextDecoder().decode(new Uint8Array(memory.buffer, ts_result_ptr(), outLen));
-    ts_dealloc(bPtr, bytes.length);
-    return { dt, res: JSON.parse(json) };
+    ts_dealloc(dPtr, digest.length);
   }
 }
 
@@ -274,149 +541,651 @@ function showVerdict(label, dt, res, bundleLen) {
       `claims=${res.main_claims_verified.toLocaleString()} witness + ${res.weight_claims_verified.toLocaleString()} weight | ` +
       `weight_digest=${res.model_weight_digest}`;
     document.getElementById("kpi-ms").textContent = `${dt.toFixed(1)} ms`;
-    document.getElementById("kpi-claims").textContent = `${res.main_claims_verified.toLocaleString()} + ${res.weight_claims_verified} claims`;
+    document.getElementById("kpi-claims").textContent =
+      `${res.main_claims_verified.toLocaleString()} + ${res.weight_claims_verified} claims`;
   } else {
     title.innerHTML = `<span class="badge bad">REJECTED</span> ${label} (${dt.toFixed(1)} ms in WASM)`;
     meta.textContent = `failed_check: ${res.failed_check} | bundled_weights: 0 B`;
   }
 }
 
-function buildReceiptPayloadBytes(rcpt, promptTokens) {
-  // Exact mirror of encode_receipt_payload() in tokenscope/ts03_receipt.py
-  const magic = new TextEncoder().encode("TS03R\x00\x00\x01");
-  const dig = hexToBytes(rcpt.model_weight_digest);
-  const pHash = hexToBytes(rcpt.prompt_sha256);
-  const total = 8 + 32 + 32 + 4 + 4 + 4 * rcpt.gen_tokens.length + 8 + 16 + 8;
-  const buf = new ArrayBuffer(total);
-  const u8 = new Uint8Array(buf);
-  const dv = new DataView(buf);
-  let off = 0;
-  u8.set(magic, off); off += 8;
-  u8.set(dig, off); off += 32;
-  u8.set(pHash, off); off += 32;
-  dv.setUint32(off, promptTokens.length, true); off += 4;
-  dv.setUint32(off, rcpt.gen_tokens.length, true); off += 4;
-  for (const tok of rcpt.gen_tokens) {
-    dv.setInt32(off, tok, true); off += 4;
-  }
-  dv.setBigUint64(off, BigInt(rcpt.sampling_seed), true); off += 8;
-  dv.setBigUint64(off, BigInt(rcpt.eval_fp_str[0]), true); off += 8;
-  dv.setBigUint64(off, BigInt(rcpt.eval_fp_str[1]), true); off += 8;
-  dv.setBigUint64(off, BigInt(rcpt.timestamp_ms), true); off += 8;
-  return u8;
+const el = (id) => document.getElementById(id);
+const compare = document.querySelector(".result");
+let runs,
+  elapsed,
+  selection = 0;
+let mode = "bit",
+  bit = 0;
+
+function showLayer(index) {
+  const bars = [...el("layers").children];
+  bars.forEach((bar, i) => bar.setAttribute("aria-pressed", String(i === index)));
+  el("layer-readout").textContent = bars[index].title;
 }
 
-async function verifyEd25519WebCrypto(pubHex, payloadBytes, sigHex) {
-  const pubRaw = hexToBytes(pubHex);
-  const sigRaw = hexToBytes(sigHex);
-  if (!crypto.subtle) return { supported: false, ok: false };
+function renderTrace(record, firstDiff) {
+  const positions = record.score_changes.length;
+  const format = (n) => n.toLocaleString("en-US");
+  const count = record.score_changes.reduce((a, b) => a + b, 0);
+  const cells = positions * 576;
+  el("layers").replaceChildren(
+    ...record.layer_changes.map((n, i) => {
+      const bar = document.createElement("button");
+      bar.title = "Layer " + i + " · " + format(n) + " of " + format(cells) + " hidden values changed";
+      bar.setAttribute("aria-label", bar.title);
+      bar.style.setProperty("--level", (100 * n) / cells + "%");
+      if (i === 17 && mode === "bit") bar.className = "edited";
+      for (const event of ["click", "focus", "mouseenter"])
+        bar.addEventListener(event, () => showLayer(i));
+      return bar;
+    }),
+  );
+  showLayer(mode === "bit" ? 17 : 0);
+  el("changed").textContent = format(count);
+  el("score-caption").textContent = "of " + format(positions * 49152) + " prediction scores changed";
+  el("trace-note").textContent =
+    firstDiff === -1
+      ? "Both runs saw identical inputs at all " + positions + " positions."
+      : "The chart covers " +
+        positions +
+        " positions through the first different choice. Later positions have different inputs.";
+  el("trace").hidden = false;
+}
+
+function showTokens(target, tokens, ids, expected) {
+  el(target).replaceChildren(
+    ...tokens.map((word, i) => {
+      const span = document.createElement("span");
+      span.textContent = word;
+      if (word === "\n") span.classList.add("newline");
+      span.title = "Token " + (i + 1) + " · ID " + ids[i];
+      if (ids[i] !== expected[i]) span.classList.add("diff");
+      return span;
+    }),
+  );
+}
+
+const france = "The capital of France is";
+let examples,
+  modelPin,
+  worker,
+  ready = false,
+  busy = false,
+  latest,
+  activeText = france;
+const input = el("prompt");
+const fmt = (n) => n.toLocaleString("en-US");
+const trial = (text, i) => !ready && i === 0 && Object.hasOwn(examples, text);
+const display = (text) => text.replaceAll("\n", "↵").trim() || "space";
+const editName = () =>
+  mode === "original" ? "Same model" : mode === "int4" ? "INT4 weights" : "One bit changed";
+
+function machine(changed) {
+  const svg = '<svg viewBox="0 0 90 75" aria-hidden="true">';
+  const line = Array.from({ length: 4 }, (_, i) => {
+    const ink = changed && i === 2 ? "var(--rust)" : "var(--teal)";
+    const fill = changed && i === 2 ? "var(--orangebg)" : "var(--bluebg)";
+    return (
+      '<g transform="translate(0 ' +
+      (32 - i * 10) +
+      ')"><path d="M4 19 45 1 86 19V24L45 42 4 24Z" fill="' +
+      ink +
+      '"/><path d="M4 19 45 1 86 19 45 37Z" stroke-width="1.7" fill="' +
+      fill +
+      '" stroke="' +
+      ink +
+      '"/></g>'
+    );
+  }).join("");
+  const dots = Array.from({ length: 9 }, (_, i) => {
+    const x = i % 3,
+      y = Math.floor(i / 3);
+    return (
+      '<circle cx="' +
+      (45 + 11 * (x - y)) +
+      '" cy="' +
+      (12 + 5 * (x + y)) +
+      '" r="' +
+      (changed && i === 4 ? 4 : 2.4) +
+      '" fill="' +
+      (changed && i === 4 ? "var(--rust)" : "var(--teal)") +
+      '"/>'
+    );
+  }).join("");
+  return svg + line + dots + "</svg>";
+}
+
+function invalidate() {
+  selection++;
+  el("story").hidden = el("map").hidden = el("error-message").hidden = true;
+  el("signed").hidden = true;
+  el("trace").hidden = true;
+  el("checks").replaceChildren();
+  el("outcome").textContent = el("experiment-data").textContent = "";
+  for (const id of ["proof-fp", "run-fp", "proof-tokens", "run-tokens"]) el(id).replaceChildren();
+}
+function clearComparison(label, reason) {
+  invalidate();
+  if (!examples) el("hint").textContent = "Examples unavailable";
+  el("error-message").textContent = label + " · " + reason;
+  el("error-message").hidden = false;
+}
+function setControls() {
+  const text = input.value;
+  const cached = text === france || trial(text, bit);
+  const allowed = cached || (!assets && modelPin);
+  el("write").hidden = !!assets || !modelPin;
+  el("send").disabled = busy || !text.trim() || !allowed;
+  el("send").textContent = busy
+    ? "Running…"
+    : cached
+      ? "See scores ↓"
+      : ready
+        ? "Run both"
+        : "Load & run";
+  el("hint").textContent = busy
+    ? "Running both models on this device…"
+    : !text.trim()
+      ? "Start a sentence and the model will continue it."
+      : cached
+        ? text === france
+          ? "Recorded runs · Your browser checks the proof"
+          : "Recorded runs · This prompt has no proof"
+        : !allowed
+          ? "This copy includes four examples. Custom prompts require the online model files."
+          : ready
+            ? "Runs on this device · 53 prompt tokens maximum · No proof for custom prompts"
+            : "First run downloads 195 MB. Your prompt stays here. Custom runs have no proof.";
+  for (const button of document.querySelectorAll("[data-example]"))
+    button.setAttribute("aria-pressed", String(text === button.value));
+  el("load").hidden = !busy;
+}
+function renderSteps(at) {
+  const { a, b, first, prompt } = latest;
+  for (const [i, button] of [...el("steps").children].entries())
+    button.setAttribute("aria-pressed", String(i === at));
+  el("step-label").textContent = "Choice " + (at + 1) + " of " + el("steps").children.length;
+  el("context").textContent = prompt + a.tokens.slice(0, at).join("").replaceAll("\n", " ↵ ");
+  const blank = document.createElement("strong");
+  blank.textContent = " ____";
+  el("context").append(blank);
+  const rows = [a.rankings[at], b.rankings[at]];
+  const max = Math.max(...rows.flat().map((entry) => entry[2]));
+  const min = Math.min(...rows.flat().map((entry) => entry[2]));
+  const low = Math.min(0, min - 1000);
+  for (const [lane, entries] of rows.entries()) {
+    el(lane ? "rank-b" : "rank-a").replaceChildren(
+      ...entries.map(([id, word, value]) => {
+        const row = document.createElement("div");
+        row.className = "rank";
+        row.style.setProperty("--size", ((value - low) / (max - low)) * 100 + "%");
+        const name = document.createElement("span");
+        name.textContent = display(word);
+        const score = document.createElement("code");
+        score.textContent = (value / 16384).toFixed(3);
+        row.title = "Token " + id + " · exact integer " + value;
+        row.append(name, score);
+        return row;
+      }),
+    );
+  }
+  const delta = b.score_changes[b.score_changes.length - el("steps").children.length + at];
+  el("insight").textContent =
+    at === first
+      ? "This is where the answers split. Each next choice will use a different input."
+      : delta === 0
+        ? "Every score matches at this step."
+        : fmt(delta) + " scores changed. “" + display(a.tokens[at]) + "” still wins.";
+  el("scale").textContent =
+    "Top three scores on a shared scale. Higher wins. ↵ means a line break." +
+    (first >= 0 ? " We stop at the first different choice." : "");
+}
+function updatePlot(a, b, first) {
+  latest = { a, b, first, prompt: activeText };
+  const limit = first < 0 ? a.tokens.length : first + 1;
+  const start = b.score_changes.length - limit;
+  const change = b.score_changes.slice(start).findIndex((n) => n > 0);
+  el("steps").replaceChildren(
+    ...a.tokens.slice(0, limit).map((word, i) => {
+      const button = document.createElement("button");
+      button.textContent = display(word) + (i === first ? " / " + display(b.tokens[i]) : "");
+      button.setAttribute("aria-label", "Choice " + (i + 1) + " · " + button.textContent);
+      button.addEventListener("click", () => renderSteps(i));
+      return button;
+    }),
+  );
+  el("score-heading").textContent =
+    first >= 0
+      ? "Which choice changed the answer?"
+      : change >= 0
+        ? "How can the same word win twice?"
+        : "How does a model choose its next word?";
+  el("rank-label").textContent = mode === "original" ? "Second run" : "Edited scores";
+  renderSteps(first >= 0 ? first : Math.max(0, change));
+}
+function renderMap(a, b, first, local) {
+  el("left-model").innerHTML = machine(false);
+  el("right-model").innerHTML = machine(mode !== "original");
+  el("label-b").textContent = editName();
+  el("run-label").textContent =
+    mode === "bit"
+      ? "Layer 17 · bit " + bit + " flipped"
+      : mode === "int4"
+        ? "15 weight levels"
+        : "No edits";
+  const left = a.ids ?? a.receipt.gen_tokens,
+    right = b.ids ?? b.receipt.gen_tokens;
+  showTokens("proof-tokens", a.tokens, left, left);
+  showTokens("run-tokens", b.tokens, right, left);
+  const changed = b.score_changes.reduce((total, n) => total + n, 0);
+  el("limit").hidden = changed !== 0 || mode === "original";
+  el("takeaway").textContent =
+    first >= 0
+      ? "The answers split at token " + (first + 1) + ". Look inside that choice below."
+      : changed
+        ? "Identical answers. " + fmt(changed) + " prediction scores changed."
+        : "Both the answers and all the scores match.";
+  el("map").hidden = el("story").hidden = false;
+  el("signed").hidden = local;
+  el("custom-notice").hidden = !local;
+  el("local-message").textContent = trial(activeText, bit)
+    ? "You compared two recorded runs. These scores come from the browser model."
+    : "Your browser ran the two models directly. You can inspect every shared choice above.";
+  el("restore").textContent = mode === "original" ? "Flip one bit" : "Undo the edit";
+  el("bit-controls").hidden = mode !== "bit";
+  el("weight").textContent = "Layer 17 · bit " + bit;
+  el("edit-note").textContent =
+    mode === "bit"
+      ? "This weight starts at zero. Choosing bit " +
+        bit +
+        " sets it to " +
+        (bit === 7 ? -128 : 2 ** bit) +
+        ". Pick a different digit to change the weight."
+      : mode === "original"
+        ? "Both sides use the original weights."
+        : "INT4 rounds projection weights to 15 levels.";
+  for (const button of document.querySelectorAll("[data-mode]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
+    button.hidden = local && button.dataset.mode === "int4";
+  }
+  for (const button of el("byte").children) {
+    const active = Number(button.dataset.bit) === bit;
+    button.textContent = active ? "1" : "0";
+    button.setAttribute("aria-pressed", String(active));
+    button.disabled = local && !ready && !active;
+  }
+  if (local && !ready)
+    el("edit-note").textContent =
+      "This example includes the lowest bit. " +
+      (assets || !modelPin ? "France includes every bit." : "Load the model to try all eight.");
+  el("load-edits").hidden = !local || ready || assets || !modelPin;
+  updatePlot(a, b, first);
+  renderTrace(b, first);
+}
+async function selectRun(next, index = bit) {
+  invalidate();
+  const current = selection;
+  mode = next;
+  bit = index;
+  activeText = input.value;
+  setControls();
+  if (activeText !== france) {
+    if (trial(activeText, bit)) return replayResult(examples[activeText]);
+    return startReplay();
+  }
   try {
-    const key = await crypto.subtle.importKey("raw", pubRaw, { name: "Ed25519" }, false, ["verify"]);
-    const t0 = performance.now();
-    const ok = await crypto.subtle.verify({ name: "Ed25519" }, key, sigRaw, payloadBytes);
-    return { supported: true, ok, ms: performance.now() - t0 };
-  } catch (e) {
-    return { supported: false, ok: false, err: String(e) };
+    const record = runs[mode === "bit" ? "bit" + bit : mode];
+    const receipt = record.receipt,
+      proof = verified30lRes;
+    const decision = await adjudicate(receipt, proof, PINNED_SMOLLM2_30L_DIGEST, demoKey);
+    if (current !== selection) return;
+    const ok = decision.status === "RECEIPT CONSISTENT";
+    if (!ok && decision.status !== "CONTRADICTION")
+      return clearComparison(decision.status, decision.reason);
+    const first = proof.gen_tokens.findIndex((id, i) => id !== receipt.gen_tokens[i]);
+    renderMap(runs.original, record, first, false);
+    el("experiment-data").textContent = JSON.stringify({ receipt, proof, decision }, null, 2);
+    const fp = (pair) => pair.map((n) => BigInt(n).toString(16).padStart(16, "0")).join(" ");
+    el("proof-fp").textContent = fp(proof.eval_fp_str);
+    el("run-fp").textContent = fp(receipt.eval_fp_str);
+    compare.className = "result " + (ok ? "good" : "bad");
+    el("outcome").textContent = decision.status;
+    el("explain").textContent = ok
+      ? "All 12 tokens and the fingerprint agree."
+      : first === -1
+        ? "The text matches. The signed fingerprint contradicts the proof."
+        : "The provider’s answer disagrees with the proof at token " + (first + 1) + ".";
+    el("checks").textContent =
+      "Signature valid · Proof checked in " + elapsed.toFixed(0) + " ms · 0 bytes of weights needed";
+    el("compare-original").textContent = ok ? "Check a one-bit edit" : "Compare the original";
+  } catch (error) {
+    if (current === selection) clearComparison("Check incomplete", error.message);
   }
 }
 
-async function inspectReceiptMode(mode) {
+function replayResult({ original, edited }) {
+  const b = mode === "original" ? original : edited;
+  renderMap(
+    original,
+    b,
+    original.ids.findIndex((id, i) => id !== b.ids[i]),
+    true,
+  );
+}
+function stopReplay() {
+  worker?.terminate();
+  worker = null;
+  busy = ready = false;
+  setControls();
+}
+function startReplay() {
+  if (assets || !modelPin || busy) return;
+  const current = selection;
+  busy = true;
+  setControls();
+  el("load").querySelector("progress").removeAttribute("value");
+  if (!ready) {
+    el("send").textContent = "Loading…";
+    el("hint").textContent = "Checking for saved model files…";
+  }
+  const fail = (message) => {
+    if (current !== selection) return;
+    stopReplay();
+    clearComparison("Run incomplete", message);
+  };
+  try {
+    worker ??= new Worker("./replay-worker.js", { type: "module" });
+    worker.onerror = () => fail("The model could not start. Try a current browser or choose an example.");
+    worker.onmessage = ({ data }) => {
+      if (current !== selection) return;
+      if (data.progress) {
+        const { loaded, total, cached, elapsed } = data.progress;
+        const bar = el("load").querySelector("progress");
+        bar.value = (100 * loaded) / total;
+        const mb = (n) => (n / 1e6).toFixed(1);
+        const rate = (loaded - cached) / elapsed;
+        const remaining = Math.ceil((total - loaded) / rate);
+        const detail = [mb(loaded) + " of " + mb(total) + " MB"];
+        if (cached) detail.push(mb(cached) + " MB from this device");
+        if (loaded === total) detail.push("Checking model");
+        else if (rate > 0 && elapsed > 2 && Number.isFinite(remaining)) {
+          detail.push(mb(rate) + " MB/s");
+          detail.push(
+            "about " +
+              (remaining >= 60 ? Math.ceil(remaining / 60) + " min" : remaining + " s") +
+              " left",
+          );
+        }
+        el("hint").textContent = detail.join(" · ");
+      }
+      if (data.ready) {
+        ready = true;
+        el("load").querySelector("progress").value = 100;
+        el("send").textContent = "Running…";
+        el("hint").textContent = "Running both models on this device…";
+      }
+      if (data.error || data.result) {
+        busy = false;
+        setControls();
+        if (data.error) {
+          if (!ready) stopReplay();
+          clearComparison("Run incomplete", data.error);
+        } else replayResult(data.result);
+      }
+    };
+    worker.postMessage({ text: activeText, bit, pin: modelPin });
+  } catch (err) {
+    fail(err.message);
+  }
+}
+
+function bindPrompts() {
+  const draft = () => {
+    if (busy) stopReplay();
+    invalidate();
+    bit = 0;
+    setControls();
+  };
+  input.addEventListener("input", draft);
+  el("write").addEventListener("click", () => {
+    input.value = "";
+    draft();
+    input.focus();
+  });
+  el("cancel").addEventListener("click", () => {
+    stopReplay();
+    invalidate();
+  });
+  el("load-edits").addEventListener("click", () => {
+    invalidate();
+    startReplay();
+  });
+  el("compose").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (el("send").disabled) return;
+    const cached = input.value === france || trial(input.value, bit);
+    if (el("map").hidden || !cached) await selectRun("bit", bit);
+    if (cached && !el("story").hidden) el("scores").scrollIntoView();
+  });
+  [france, ...Object.keys(examples)].forEach((text, i) => {
+    const button = document.querySelector('[data-example="' + i + '"]');
+    button.value = text;
+    button.addEventListener("click", () => {
+      if (busy) stopReplay();
+      input.value = text;
+      selectRun("bit", 0);
+    });
+  });
+  el("other").addEventListener("click", () => {
+    el("edit-tools").hidden = !el("edit-tools").hidden;
+    el("other").setAttribute("aria-expanded", String(!el("edit-tools").hidden));
+    el("other").textContent = el("edit-tools").hidden ? "Try another edit" : "Hide edit controls";
+  });
+  for (const id of ["restore", "compare-original"])
+    el(id).addEventListener("click", () => selectRun(mode === "original" ? "bit" : "original"));
+  el("back-proof").addEventListener("click", async () => {
+    input.value = france;
+    await selectRun("bit", 0);
+    el("proof").scrollIntoView();
+  });
+}
+
+async function setupExperiment(result) {
+  try {
+    if (!result.res.accepted) throw Error("The reference proof failed verification");
+    if (!globalThis.crypto?.subtle) throw Error("WebCrypto requires HTTPS or localhost");
+    const resp = await asset("./wasm/one-bit.json");
+
+    const bytes = await resp.arrayBuffer();
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    if (
+      !same(
+        Array.from(hash),
+        Array.from(hexToBytes("0551ee661c76b80a1c2a7ce6fb7967c4fb8f667bcfe8ba4cde47e2848819656b")),
+      )
+    )
+      throw Error("Recorded measurements differ from the pinned experiment");
+    runs = JSON.parse(new TextDecoder().decode(bytes));
+    examples = await (await asset("./wasm/prompts.json")).json();
+    if (!assets) {
+      try {
+        const manifest = await (await asset("./model/manifest.json")).arrayBuffer();
+        const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", manifest));
+        if (
+          same(
+            [...digest],
+            [...hexToBytes("8a5b2e2c728e8905c63cb1070b4f88494a2c554f9053f1e112c4a08d02eb133f")],
+          )
+        )
+          modelPin = JSON.parse(new TextDecoder().decode(manifest));
+      } catch {
+        modelPin = null;
+      }
+    }
+    bindPrompts();
+    elapsed = result.dt;
+    for (let i = 7; i >= 0; i--) {
+      const button = document.createElement("button");
+      button.dataset.bit = i;
+      button.title = "Select bit " + i + " · weight becomes " + (i === 7 ? -128 : 2 ** i);
+      button.setAttribute("aria-label", button.title);
+      button.addEventListener("click", () => selectRun("bit", i));
+      el("byte").append(button);
+    }
+    for (const button of document.querySelectorAll("[data-mode]")) {
+      button.disabled = false;
+      button.addEventListener("click", () => selectRun(button.dataset.mode));
+    }
+    el("repeat").disabled = false;
+    el("repeat").addEventListener("click", () => {
+      try {
+        const result = runWasmVerify(honestBundle, PINNED_SMOLLM2_30L_DIGEST);
+        verified30lRes = result.res;
+        elapsed = result.dt;
+        selectRun(mode);
+      } catch (err) {
+        selection++;
+        verified30lRes = null;
+        clearComparison("Check incomplete", String(err));
+      }
+    });
+    if (input.value === france) await selectRun(mode);
+    else setControls();
+  } catch (err) {
+    clearComparison("Check incomplete", err.message);
+  }
+}
+
+let receiptRun = 0;
+
+async function showReceipt(load) {
+  const run = ++receiptRun;
   const box = document.getElementById("rcpt-verdict-box");
   const title = document.getElementById("rcpt-verdict-title");
   const meta = document.getElementById("rcpt-verdict-meta");
-  const jEl = document.getElementById("rcpt-json");
-  const cEl = document.getElementById("rcpt-check");
-
-  const honest = rcptData.honest_receipt;
-  let rcpt = honest;
-  let desc = "";
-  let extra = "";
-  if (mode === "l17") {
-    rcpt = rcptData.live_l17_1bit_tamper.receipt;
-    desc = `Provider flipped 1 LSB bit in Layer 17 down_proj_w[0, ${rcptData.live_l17_1bit_tamper.weight_coord[1]}]`;
-    extra = `Logits shifted: ${rcptData.live_l17_1bit_tamper.changed_logits.toLocaleString()} / ${rcptData.live_l17_1bit_tamper.total_logits.toLocaleString()}`;
-  } else if (mode === "int4") {
-    rcpt = rcptData.live_int4_downgrade.receipt;
-    desc = `Provider secretly served INT4 weights: output = ${JSON.stringify(rcptData.live_int4_downgrade.gen_text)}`;
-    extra = `Signed output tokens contradict the honest verified TS03 completion (" Paris. ...").`;
-  } else {
-    desc = `Honest provider signed 256-byte TS03R receipt for full 30-layer SmolLM2-135M`;
-    extra = `eval_fp matches the verified TS03 logits tensor bit-for-bit.`;
+  const details = document.getElementById("rcpt-check");
+  const signed = document.getElementById("rcpt-json");
+  box.className = "verdict-box";
+  title.textContent = "Checking receipt…";
+  meta.textContent = details.textContent = signed.textContent = "";
+  try {
+    const { receipt, proof, key, request } = await load();
+    const decision = await adjudicate(receipt, proof, PINNED_SMOLLM2_30L_DIGEST, key, request);
+    if (run !== receiptRun) return;
+    const good = decision.status === "RECEIPT CONSISTENT";
+    box.className = "verdict-box " + (good ? "good" : "bad");
+    title.textContent = decision.status;
+    meta.textContent = decision.reason;
+    signed.textContent = JSON.stringify(receipt, null, 2);
+    details.textContent = [
+      "WebCrypto Ed25519 · " + decision.reason,
+      "Expected key " + key,
+      "Verified proof " + (proof?.accepted ? proof.model_weight_digest : "unavailable"),
+      "Proof fingerprint " + (proof?.eval_fp_str?.join(", ") ?? "unavailable"),
+      request ? "Client nonce " + request.nonce : "Public demo key · archived proof",
+    ].join("\n");
+  } catch (error) {
+    if (run !== receiptRun) return;
+    box.className = "verdict-box bad";
+    title.textContent = "REJECTED";
+    meta.textContent = String(error);
+    details.textContent = "WebCrypto verification incomplete";
   }
-
-  const payload = buildReceiptPayloadBytes(rcpt, meta30.prompt_tokens);
-  const ed = await verifyEd25519WebCrypto(rcpt.provider_pubkey_hex, payload, rcpt.signature_hex);
-  const provenGen = verified30lRes && verified30lRes.accepted ? verified30lRes.gen_tokens : [];
-  const provenFp = verified30lRes && verified30lRes.accepted ? verified30lRes.eval_fp_str : ["?", "?"];
-  const digestMatch = rcpt.model_weight_digest === PINNED_SMOLLM2_30L_DIGEST;
-  const tokensMatch = JSON.stringify(rcpt.gen_tokens) === JSON.stringify(provenGen);
-  const fpMatch = rcpt.eval_fp_str[0] === provenFp[0] && rcpt.eval_fp_str[1] === provenFp[1];
-  const fraudProven = ed.ok && digestMatch && (!tokensMatch || !fpMatch);
-
-  box.className = "verdict-box " + (fraudProven ? "bad" : "good");
-  if (!fraudProven) {
-    title.innerHTML = `<span class="badge good">RECEIPT CONSISTENT</span> Honest 256-Byte TS03R Receipt`;
-  } else {
-    title.innerHTML = `<span class="badge bad">FRAUD CONVICTED</span> Provider's Signed Receipt Contradicts Verified TS03 Proof`;
-  }
-  meta.textContent = `${desc} | ${extra}`;
-
-  jEl.textContent = JSON.stringify({
-    spec_version: rcpt.spec_version,
-    receipt_wire_bytes: rcpt.receipt_wire_bytes,
-    model_weight_digest: rcpt.model_weight_digest.slice(0, 24) + "…",
-    gen_tokens: rcpt.gen_tokens,
-    eval_fp: rcpt.eval_fp_str,
-    provider_pubkey: rcpt.provider_pubkey_hex.slice(0, 24) + "…",
-    ed25519_sig: rcpt.signature_hex.slice(0, 24) + "…",
-  }, null, 2);
-
-  cEl.textContent =
-    `1. WebCrypto Ed25519 verify(pubkey, payload, sig): ` +
-    (ed.supported ? `${ed.ok ? "VALID" : "INVALID"} (${ed.ms.toFixed(2)} ms)\n` : `fallback (${ed.err || "unsupported"})\n`) +
-    `2. Signed gen_tokens == WASM-proven TS03 gen_tokens: ${tokensMatch ? "MATCH" : "MISMATCH -> FRAUD PROVEN"}\n` +
-    `3. Signed eval_fp    == WASM-proven TS03 eval_fp:    ${fpMatch ? "MATCH" : "MISMATCH -> FRAUD PROVEN"}\n` +
-    `   signed eval_fp: (${rcpt.eval_fp_str[0]}, ${rcpt.eval_fp_str[1]})\n` +
-    `   proven eval_fp: (${provenFp[0]}, ${provenFp[1]})\n` +
-    `4. Verdict: ${fraudProven ? "PROVIDER CRYPTOGRAPHICALLY CONVICTED" : "HONEST RECEIPT VERIFIED"}`;
 }
+
+function inspectReceiptMode(mode) {
+  return showReceipt(() => ({
+    receipt: {
+      honest: rcptData.honest_receipt,
+      l17: rcptData.live_l17_1bit_tamper.receipt,
+      int4: rcptData.live_int4_downgrade.receipt,
+    }[mode],
+    proof: verified30lRes,
+    key: demoKey,
+  }));
+}
+
+document.getElementById("btn-t4").addEventListener("click", () =>
+  showReceipt(async () => {
+    const { receipt } = await (await asset("./wasm/smollm2_ts03r2_t4.json")).json();
+    const request = {
+      prompt_tokens: demoPrompt,
+      max_tokens: 12,
+      nonce: "a8b51a834ae09d3ccc15fb9981ca03cb9293938bc74973c9d00b475e9f84b375",
+    };
+    return {
+      receipt,
+      request,
+      proof: verified30lRes,
+      key: "0679e47be5c9750bcc718b941cc373612c63989f60d69667d979e8531b2b140a",
+    };
+  }),
+);
+
+document.getElementById("btn-live").addEventListener("click", () =>
+  showReceipt(async () => {
+    const receipt = JSON.parse(document.getElementById("live-receipt").value);
+    const request = JSON.parse(document.getElementById("live-request").value);
+    if (!request) throw Error("Client request required");
+    const key = document.getElementById("live-key").value.trim();
+    const file = document.getElementById("live-proof").files[0];
+    const proof = file
+      ? runWasmVerify(new Uint8Array(await file.arrayBuffer()), PINNED_SMOLLM2_30L_DIGEST).res
+      : verified30lRes;
+    return { receipt, proof, key, request };
+  }),
+);
 
 async function init() {
   try {
-    const [wasmResp, bundleResp, metaResp, rcptResp] = await Promise.all([
-      fetch(WASM_PATH),
-      fetch(BUNDLE_PATH),
-      fetch(META_PATH),
-      fetch(RCPT_PATH),
+    const [wasmResp, bundleResp, rcptResp] = await Promise.all([
+      asset(WASM_PATH),
+      asset(BUNDLE_PATH),
+      asset(RCPT_PATH),
     ]);
-    const [wasmBuf, bundleBuf, metaJson, rcptJson] = await Promise.all([
+    const [wasmBuf, bundleBuf, rcptJson] = await Promise.all([
       wasmResp.arrayBuffer(),
       bundleResp.arrayBuffer(),
-      metaResp.json(),
       rcptResp.json(),
     ]);
     const { instance } = await WebAssembly.instantiate(wasmBuf, {});
     wasmExports = instance.exports;
     honestBundle = new Uint8Array(bundleBuf);
-    meta30 = metaJson;
     rcptData = rcptJson;
 
-    document.getElementById("wasm-status").textContent = `WASM Ready (${(wasmBuf.byteLength / 1024).toFixed(0)} KB)`;
+    document.getElementById("wasm-status").textContent =
+      `WASM Ready (${(wasmBuf.byteLength / 1024).toFixed(0)} KB)`;
     document.getElementById("wasm-status").className = "badge good";
-    document.getElementById("txt-prompt").textContent = meta30.prompt_text;
-    document.getElementById("txt-gen").textContent = meta30.gen_text;
     document.getElementById("txt-digest").textContent = PINNED_SMOLLM2_30L_DIGEST;
 
-    for (const id of ["btn-honest", "btn-forge", "btn-swap", "btn-flip", "btn-trail", "btn-rcpt-honest", "btn-rcpt-l17", "btn-rcpt-int4"]) {
+    for (const id of [
+      "btn-t4",
+      "btn-live",
+      "btn-honest",
+      "btn-forge",
+      "btn-swap",
+      "btn-flip",
+      "btn-trail",
+      "btn-rcpt-honest",
+      "btn-rcpt-l17",
+      "btn-rcpt-int4",
+    ]) {
       document.getElementById(id).disabled = false;
     }
 
-    // Run initial honest 30-layer verification live on load against the hardcoded digest!
     const r0 = runWasmVerify(honestBundle, PINNED_SMOLLM2_30L_DIGEST);
+    if (
+      r0.res.accepted &&
+      (!same(demoPrompt, r0.res.seq_tokens.slice(0, r0.res.prompt_len)) ||
+        !same(r0.res.gen_tokens, [7042, 30, 198, 198, 504, 3575, 282, 4649, 314, 7042, 30, 198]))
+    ) {
+      throw Error("Unexpected demo transcript");
+    }
     verified30lRes = r0.res;
     showVerdict("Honest Full 30-Layer SmolLM2-135M Proof", r0.dt, r0.res, honestBundle.length);
-    await inspectReceiptMode("honest");
+    await Promise.all([setupExperiment(r0), inspectReceiptMode("honest")]);
   } catch (err) {
+    clearComparison("Check incomplete", err.message);
     document.getElementById("wasm-status").textContent = "Load Failed";
     document.getElementById("wasm-status").className = "badge bad";
     document.getElementById("verdict-title").textContent = "Error loading WASM or proof bundle";
@@ -426,7 +1195,7 @@ async function init() {
 
 document.getElementById("btn-honest").addEventListener("click", () => {
   const { dt, res } = runWasmVerify(honestBundle, PINNED_SMOLLM2_30L_DIGEST);
-  if (res.accepted) verified30lRes = res;
+  verified30lRes = res;
   showVerdict("Honest Full 30-Layer SmolLM2-135M Proof", dt, res, honestBundle.length);
 });
 
@@ -464,15 +1233,49 @@ document.getElementById("file-input").addEventListener("change", async (e) => {
   const f = e.target.files[0];
   if (!f) return;
   const buf = new Uint8Array(await f.arrayBuffer());
-  const expected = prompt("Enter expected 64-hex model_weight_digest to pin against:", PINNED_SMOLLM2_30L_DIGEST);
-  const { dt, res } = runWasmVerify(buf, expected ? expected.trim() : null);
-  showVerdict(`Custom Bundle (${f.name})`, dt, res, buf.length);
+  const expected = prompt(
+    "Enter expected 64-hex model_weight_digest to pin against:",
+    PINNED_SMOLLM2_30L_DIGEST,
+  );
+  if (expected === null) return;
+  if (!hex32.test(expected.trim())) {
+    showVerdict(
+      "Custom bundle",
+      0,
+      { accepted: false, failed_check: "Expected 64 lowercase digest digits" },
+      buf.length,
+    );
+    return;
+  }
+  const ids = prompt("Enter your expected prompt token IDs, separated by commas:", demoPrompt.join(","));
+  if (ids === null) return;
+  const fields = ids.split(",").map((x) => x.trim());
+  if (!fields.every((x) => /^(0|[1-9][0-9]*)$/.test(x) && Number(x) < 2 ** 31)) {
+    showVerdict(
+      "Custom bundle",
+      0,
+      { accepted: false, failed_check: "Expected integer prompt IDs" },
+      buf.length,
+    );
+    return;
+  }
+  const { dt, res } = runWasmVerify(buf, expected.trim());
+  if (res.accepted && !same(fields.map(Number), res.seq_tokens.slice(0, res.prompt_len))) {
+    showVerdict("Custom bundle", dt, { accepted: false, failed_check: "Prompt mismatch" }, buf.length);
+    return;
+  }
+  showVerdict("Custom bundle", dt, res, buf.length);
 });
 
 document.getElementById("btn-rcpt-honest").addEventListener("click", () => inspectReceiptMode("honest"));
 document.getElementById("btn-rcpt-l17").addEventListener("click", () => inspectReceiptMode("l17"));
 document.getElementById("btn-rcpt-int4").addEventListener("click", () => inspectReceiptMode("int4"));
 
+function revealTools() {
+  if (["#tools", "#provider"].includes(location.hash)) el("tools").open = true;
+}
+window.addEventListener("hashchange", revealTools);
+revealTools();
 init();
 </script>
 </body>

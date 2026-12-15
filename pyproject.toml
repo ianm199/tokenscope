@@ -4,13 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tokenscope"
-version = "0.2.0"
-description = "Deterministic batch-invariant exact-INT8 LLM replay auditing and composed F_{p^2} Ligero PCS (TS02) proof verification"
+version = "0.3.1.dev0"
+description = "Deterministic INT8 replay, TS03 proof verification and signed greedy completions"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.24",
+    "cryptography>=41",
     "torch>=2.3",
     "transformers>=4.44",
 ]
@@ -27,4 +28,4 @@ tokenscope-verify-gpu = "tokenscope.cli:main"
 include = ["tokenscope*"]
 
 [tool.setuptools.package-data]
-tokenscope = ["data/*.zlib"]
+tokenscope = ["data/*.zlib", "data/*.json"]

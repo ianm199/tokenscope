@@ -48,16 +48,46 @@ for (const fn of ["index.html", "sample_l4_session.json"]) {
   copyFile(path.join(ROOT, "auditor-ui", fn), path.join(OUT, "auditor", fn));
 }
 
-// 4. Live Browser Zero-Weight TS03 Verifier (Full 30-Layer SmolLM2-135M, 0 B weights!)
-copyFile(path.join(ROOT, "webgpu", "ts03.html"), path.join(OUT, "ts03", "index.html"));
-for (const fn of [
+// The online verifier and the portable copy consume the same proof and receipts.
+const verifier = path.join(OUT, "ts03");
+const source = path.join(ROOT, "webgpu");
+for (const [input, output] of [["ts03.html", "index.html"], ["ts03-receipt.js", "ts03-receipt.js"]]) {
+  copyFile(path.join(source, input), path.join(verifier, output));
+}
+const embedded = {};
+for (const name of [
   "tokenscope_core.wasm",
   "honest_smollm2_30l.ts03b",
-  "honest_smollm2_30l_meta.json",
   "smollm2_30l_receipts_and_attacks.json",
+  "smollm2_ts03r2_t4.json",
+  "one-bit.json",
+  "prompts.json",
 ]) {
-  const src = path.join(ROOT, "webgpu", "wasm", fn);
-  if (fs.existsSync(src)) copyFile(src, path.join(OUT, "ts03", "wasm", fn));
+  const src = path.join(source, "wasm", name);
+  copyFile(src, path.join(verifier, "wasm", name));
+  embedded["./wasm/" + name] = fs.readFileSync(src).toString("base64");
+}
+const meta = "honest_smollm2_30l_meta.json";
+copyFile(path.join(source, "wasm", meta), path.join(verifier, "wasm", meta));
+const receipts = fs.readFileSync(path.join(verifier, "ts03-receipt.js"), "utf8");
+const standalone = fs.readFileSync(path.join(verifier, "index.html"), "utf8")
+  .replace('<script src="./ts03-receipt.js"></script>', () =>
+    `<script type="application/json" id="assets">${JSON.stringify(embedded)}</script><script>${receipts}</script>`)
+  .replaceAll('href="../', 'href="https://ianm199.github.io/tokenscope/');
+fs.writeFileSync(path.join(verifier, "tokenscope.html"), standalone);
+
+// Only custom prompts need the full integer checkpoint.
+const replayDir = path.join(source, "replay-model");
+if (fs.existsSync(replayDir)) {
+  const manifest = path.join(source, "replay-manifest.json");
+  const { parts } = JSON.parse(fs.readFileSync(manifest, "utf8"));
+  for (const name of ["tokenizer.json", ...parts.map(id => id + ".bin")]) {
+    copyFile(path.join(replayDir, name), path.join(verifier, "model", name));
+  }
+  for (const name of ["replay-worker.js", "compare.mjs", "tokenizer.js", "wasm/replay.wasm"]) {
+    copyFile(path.join(source, name), path.join(verifier, name));
+  }
+  copyFile(manifest, path.join(verifier, "model", "manifest.json"));
 }
 
 // 4b. Live Browser WebGPU Demo + Real Rust/WASM TS02/TS03 Verifier

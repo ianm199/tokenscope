@@ -1,17 +1,21 @@
-# TokenScope (`v0.3.0`)
+# TokenScope
 
-**Zero-Weight Cryptographic Proof of LLM Inference (`TS03`), 256-Byte Commit-and-Prove Receipts (`TS03R`), and Deterministic Exact-`INT8` Execution**
+**Zero-Weight Cryptographic Proof of LLM Inference (`TS03`), Signed Receipts (`TS03R2`), and Deterministic Exact-`INT8` Execution**
 
 [![Live 30L TS03 Verifier](https://img.shields.io/badge/Live_30L_WASM_Verifier-SmolLM2--135M-0b726b)](https://ianm199.github.io/tokenscope/ts03/)
 [![Technical Paper v0.3.0](https://img.shields.io/badge/Paper_v0.3.0-HTML_%26_PDF-186b45)](https://ianm199.github.io/tokenscope/paper/)
 [![Protocol Spec](https://img.shields.io/badge/Spec-TS03_%2B_TS03R-186b45)](docs/SPEC.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-When an AI API returns text, a client cannot tell from the output alone whether the server ran the advertised weights, silently quantized to `INT4`, swapped to a smaller checkpoint, or injected covert weight edits. TokenScope solves public-weight inference verification through three composable layers:
+TokenScope lets a client check a greedy answer against a pinned integer model. The client holds the prompt, decoding contract and provider key. A third party with the public weights can replay the answer. A browser can verify a disputed result from a proof without downloading those weights.
 
-1. **Deterministic Exact-`INT8` Execution (`7B` scale):** Associative fixed-point integer CUDA kernels (`Q14` residual stream, 14-bit Flash-style $O(S)$ integer attention, 40-digit `Decimal` canonical LUTs, CPU `float64` weight quantization) produce **`0`-bit identical `int32` logits** across batch sizes `B=1..32`, pure-integer CPU reference, live single-sequence `vLLM 0.35.0`, and distinct NVIDIA GPU architectures (`Ada Lovelace L4 SM 8.9 == Turing T4 SM 7.5` across `7,900,672` logits).
-2. **Zero-Weight Cryptographic Proof (`TS03`):** Pre-commits all model weights offline into one 32-byte BaseFold root (`0 bytes` of bundled weights) and proves every Transformer layer over $\mathbb{F}_{(2^{61}-1)^2}$ using rate-`1/8` BaseFold PCS, 4 GKR-LogUp projective rational-sum trees, virtual upper-bound complements, general GQA, and runtime-exact softmax clamping. On full 30-layer **`HuggingFaceTB/SmolLM2-135M-Instruct`** (`134,515,008` parameters), a **`2.38 MiB`** proof verifies all **`37,343` claims** in **`194.9 ms` native Rust** or **`297.7 ms` in `472 KB` browser WebAssembly** with zero GPU and zero downloaded weights.
-3. **Commit-and-Prove Signed Receipts (`TS03R`):** Signs a **`256`-byte** RFC 8032 Ed25519 receipt on every serving call binding `eval_fp = MLE(logits_q14)(r_fp)` (`< 1 ms`, `0` stored witness bytes). Every `TS03` proof natively opens `lm_head:y_q14(r_fp) == eval_fp`, letting any third party convict secret `INT4` downgrades or 1-bit deep weight edits on demand.
+| Path | What it establishes | Tested scope |
+|---|---|---|
+| Exact INT8 replay | A second execution agrees on the chosen IDs. | Qwen2.5 through 7B. The archived L4 and T4 parity run covers 1.5B. |
+| TS03 proof | The committed integer computation agrees with the prompt, greedy choices and fingerprint. | SmolLM2 135M, all 30 layers. The published example checks 12 generated IDs at 16 positions. |
+| TS03R2 signed service | The pinned key signed the client nonce, model digest, prompt hash, fixed-length greedy reply and fingerprint. | SmolLM2 135M, 2–64 positions. The separate chat API provides replay data. |
+
+A valid receipt can describe a cached result. A proof can be generated later on different hardware. Neither establishes the device, execution time, physical work, subsequent use of the output or completeness of a provider's logs.
 
 - **Live 30-Layer Browser Verifier (Zero GPU, Zero Weights):** https://ianm199.github.io/tokenscope/ts03/
 - **Technical Paper (`v0.3.0`, HTML / PDF / LaTeX):** https://ianm199.github.io/tokenscope/paper/ · [`paper/tokenscope.pdf`](paper/tokenscope.pdf)
@@ -19,6 +23,32 @@ When an AI API returns text, a client cannot tell from the output alone whether 
 - **Specs & Roadmap:** [`docs/SPEC.md`](docs/SPEC.md) · [`docs/VLLM_INTEGRATION_SPEC.md`](docs/VLLM_INTEGRATION_SPEC.md) · [`ROADMAP.md`](ROADMAP.md)
 
 ---
+
+## Reproduce the one-bit experiment
+
+Changing the lowest bit of a single layer 17 weight preserved all 12 greedy token IDs. It changed 344,051 of 786,432 prediction scores. The browser checks a test signature and compares the signed fingerprint against a proof of the original integer model. The CPU replay measures the changed scores and layer outputs.
+
+```sh
+node scripts/build_pages.mjs
+python3 -m scripts.replay_one_bit ./smol --download
+```
+
+Open `_site/ts03/tokenscope.html` for the offline experiment. The Python command runs separately. It checks the pinned checkpoint, each greedy choice and the ten [recorded runs](webgpu/wasm/one-bit.json). The chart includes only positions with identical inputs. The eight edits cover one byte on one prompt. The public demo key lets anyone reproduce the receipts.
+
+### Run your own prompt in the browser
+
+The four built-in examples work immediately. France includes a proof and signed receipts. Japan, the cat and roses are recorded comparisons. A custom sentence runs on the visitor’s device after an optional 195 MB download. The worker generates 12 tokens per model. Prompts can contain up to 53 tokens. The UI clears the France proof when the prompt changes. A proof for a new prompt requires a separate prover run.
+
+```sh
+python3 -m scripts.pack_browser ./smol --download
+node scripts/test_replay.mjs
+node scripts/build_pages.mjs
+python3 -m http.server 8000 --bind 127.0.0.1 --directory _site
+```
+
+Open [the local walkthrough](http://127.0.0.1:8000/ts03/). Custom prompts require a browser with WebAssembly SIMD, module workers and Web Crypto. The page requests the tokenizer and six weight files only after the visitor chooses to load them. It downloads up to two files at once and saves verified files in the browser cache when storage permits. A reload or retry rechecks the saved files before use. Node 24 can regenerate the three comparison examples with `node scripts/prompt_examples.mjs`.
+
+The replay module uses the same integer tensors as the prover. The build stores the embeddings as signed 16-bit integers after checking that they fit exactly. The old WebGPU playground at `/demo/` uses a different arithmetic path. Rebuild the separate replay module with `bash scripts/build_replay.sh` using Clang and wasm-ld. Set `CC` and `WASM_LD` to override their paths.
 
 ## Verified Empirical Results (Archived in `vectors/`)
 
@@ -29,7 +59,7 @@ When an AI API returns text, a client cannot tell from the output alone whether 
 | **30L `SmolLM2-135M-Instruct`** (`honest_smollm2_30l.ts03b`, `134.5M` params, `S=16`) | **`2.38 MiB`** (`0 B` weights) · `256 B` receipt | `655.6 s` (1× L4; `112.0 s` offline weight commit) | **`194.9 ms`** Rust CLI · **`297.7 ms`** WASM (`472 KB`) | `36,724` witness + `619` weight claims (`37,343` total) against pinned digest `8729e7b6...182ec926` |
 | **4L `SmolLM2-135M-Instruct`** (`honest_smollm2_4l.ts03b`, `44.3M` params, `S=16`) | **`1.04 MiB`** (`0 B` weights) | `50.6 s` (1× L4; `45.7 s` offline commit) | **`51.3 ms`** Rust CLI · **`79.3 ms`** WASM | `5,010` witness + `99` weight claims (`GQA 9:3`, real English tokens) |
 | **2L Reference Model** (`honest_2layer_ts03.ts03b`, `D=16, V=32, S=4`) | **`361.9 KB`** (`0 B` weights) | `27.6 s` (CPU) | **`18.7 ms`** Rust CLI | `940` witness + `53` weight claims + `29/29` dual Python/Rust attack rejections |
-| **Live 30L Fraud Proofs** (`smollm2_30l_receipts_and_attacks.json`) | **`256 B`** wire receipt (`0 B` witness) | `< 1 ms` GPU issue | **`0.40 ms`** WebCrypto Ed25519 | Convicts live 1-bit `L17` flip (`344,051/786,432` logits shifted, identical text) & secret `INT4` downgrade |
+| **Archived 30L dispute examples** (`smollm2_30l_receipts_and_attacks.json`) | **`256 B`** wire receipt (`0 B` witness) | Legacy Python issuer | **`0.40 ms`** WebCrypto Ed25519 | Detects the example 1-bit `L17` flip (`344,051/786,432` logits shifted, identical text) & secret `INT4` downgrade |
 
 ### 2. Deterministic Exact-`INT8` Engine, Cross-GPU Parity & Replay (`Qwen2.5-1.5B` & `7B`)
 
@@ -45,11 +75,11 @@ When an AI API returns text, a client cannot tell from the output alone whether 
 
 ---
 
-## Security Scope & Honest Boundaries
+## Assurance and limits
 
-- **Cryptographic soundness:** Rate-`1/8` BaseFold with `t=128` fixed queries delivers `~106`-bit query soundness in the unique-decoding regime and `~85`-bit BCIKS20 fold-phase soundness at `N = 2^29` over `F_{p^2}` (`|F_{p^2}| = 2^122`). Scaling past `N = 2^34` motivates upgrading challenges to `F_{p^3}` (`2^183`).
-- **Deterministic engine opt-in & quantization:** Providers must run TokenScope's deterministic integer engine; standard `BF16` GPU servers drift across batch sizes. Per-channel `INT8` adds `+3.3%–3.7%` WikiText-2 perplexity; block-32 `MXINT8` (`<0.1%` perplexity) and continuous-batched `PagedAttention` are queued for Milestone 5.
-- **Sovereign compute governance boundaries:** Software proofs certify which exact weights produced a served response. Bounding covert training on sovereign GPUs requires on-die hardware Tensor Core FLOP counters (wall-power meters fail due to a measured `139×` decode-vs-training `J/TFLOP` gap), Prefix-Trie receipt deduplication (closing `500×` prefix KV-cache FLOP inflation), hardware-bound freshness, and RL rollout oversight (measured `62.2%–96.3%` of RL step energy runs inside valid forward passes).
+- The verifier needs an independently trusted digest and the intended prompt IDs. A public commitment alone does not establish privacy. The 128-query estimate and the folding analysis concern separate protocol components. A composed security bound remains open.
+- The proof and serving loaders share the same per-family rounding implementation. The signed endpoint additionally checks each source file and the digest of all packed tensors. The pinned tokenizer defines how to interpret IDs. The signed statement is over IDs.
+- The simulated accounting trial credits only independent observations of exclusive device time. The 139× energy ratio uses single-sequence T4 decode. Prefill produced a 1.06× ratio. The 96.3% rollout estimate is a projection. No cluster-wide limit follows from these experiments.
 
 ---
 
@@ -71,14 +101,43 @@ cd ../..
 python3 tokenscope/tests/test_ts03_suite.py
 ```
 
-### 2. Re-Prove Full 30-Layer `SmolLM2-135M` on 1× NVIDIA L4 GPU
+### 2. Check a live signed request
+
+Install NumPy and cryptography for CPU mode. Run the following from the repository root. The first command fetches the pinned public checkpoint into a cache and runs a local end-to-end test. It checks the CPU server against the archived proof. The second command tests the separate CLI processes with an ephemeral key and saves their results under `build/live`.
+
+```bash
+export TS_MODEL_DIR="$HOME/.cache/tokenscope-audit/12fd25f7"
+PYTHONPATH=. python3 scripts/check_ts03_gpu.py cpu --directory "$TS_MODEL_DIR"
+bash scripts/check_live.sh
+```
+
+For a persistent service, keep a raw 32-byte signing key outside the repository. Distribute its public key to the client independently. Use a fresh key for a test deployment. The published fixture key is public.
+
+```bash
+# Provider terminal. Use --device cuda with the CUDA dependencies installed.
+python3 -m tokenscope.server --ts03-dir "$TS_MODEL_DIR" --device cpu --signing-key "$KEY_FILE"
+
+# Client terminal. PUBLIC_KEY_HEX is the pinned 64-digit public key.
+python3 -m tokenscope.ts03_client --key "$PUBLIC_KEY_HEX" \
+  --prompt 504,3575,282,4649,314 --count 12 \
+  --proof vectors/honest_smollm2_30l.ts03b > record.json
+
+# Independent CPU replay checks the signed IDs and all rows of the fingerprint.
+python3 -m tokenscope.ts03_challenge record.json --directory "$TS_MODEL_DIR" --key "$PUBLIC_KEY_HEX"
+```
+
+Omit `--proof` for signature-only verification on a different request. Add `--prove new.ts03b` to the challenge command for fresh GPU proof generation. This can take several minutes and requires sufficient GPU memory, host memory and scratch disk. A fresh proof is optional for the archived Paris request. Paste the request, receipt and pinned public key into the browser verifier to check the same statement.
+
+The wire size includes key and signature. TS03R2 uses 240 + 4G bytes for G generated IDs. Twelve IDs cost 288 bytes. JSON adds transport overhead. In 20 warm T4 requests the issuer took 0.86 ms at p50 and 1.04 ms at p95. The corresponding loopback HTTP times were 39.7 and 66.3 ms. See [raw times](vectors/ts03_t4_timings.json) and [contract](docs/SPEC.md).
+
+### 3. Re-Prove Full 30-Layer `SmolLM2-135M` on 1× NVIDIA L4 GPU
 
 ```bash
 pip install -e ".[cuda]"
 python3 scripts/prove_smollm2_l4.py
 ```
 
-### 3. Deterministic Exact-`INT8` GPU Serving & Replay Auditing
+### 4. Deterministic Exact-`INT8` GPU Serving & Replay Auditing
 
 ```bash
 # OpenAI-compatible exact-INT8 server (B=1 CUDA-Graph decode)
