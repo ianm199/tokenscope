@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TokenScope: Batch-Invariant Cross-GPU Exact-INT8 Replay Auditing and Composed F_p^2 Reference Verification</title>
-<meta name="description" content="Formal technical paper v0.2.0: 0-bit cross-GPU exact-INT8 replay auditing, full-corpus WikiText-2/MMLU quality, multi-prompt v0.2.0 red-team results, live single-sequence vLLM 0.35.0 parity, and composed TS02 Rust/WASM reference verification.">
+<title>TokenScope: Zero-Weight Cryptographic Proofs of 30-Layer LLM Inference, Commit-and-Prove Receipts, and Router-Scale Verifiable Serving</title>
+<meta name="description" content="Formal technical paper v0.3.0: full 30-layer SmolLM2-135M-Instruct TS03 zero-weight proof (2.38 MiB, 0 B weights, 195 ms Rust / 298 ms browser WASM), 256-byte Ed25519 TS03R receipts + live fraud proofs, 3-tier OpenRouter blueprint, AI 2027 governance analysis, and deterministic 7B exact-INT8 serving.">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"
@@ -40,7 +40,7 @@ article.paper { background: var(--paper); border: 1px solid var(--line); border-
 @media (max-width: 680px) { article.paper { padding: 28px 20px 42px; } }
 .paper-head { text-align: center; border-bottom: 1px solid var(--line); padding-bottom: 24px; margin-bottom: 26px; }
 .preprint-tag { display: inline-block; font: 600 11px var(--sans); text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); background: var(--accent-soft); padding: 3px 10px; border-radius: 999px; margin-bottom: 12px; }
-h1.paper-title { font: 600 29px/1.22 var(--serif); margin: 0 0 14px; color: var(--fg); }
+h1.paper-title { font: 600 28px/1.22 var(--serif); margin: 0 0 14px; color: var(--fg); }
 .author-block { font: 500 15px/1.5 var(--sans); color: var(--fg); }
 .affil { font: 400 13px/1.5 var(--sans); color: var(--muted); margin-top: 4px; }
 .affil a { color: var(--accent); text-decoration: none; }
@@ -56,7 +56,7 @@ li { margin-bottom: 5px; }
 code { font: 400 0.84em var(--mono); background: var(--subtle); padding: 1px 5px; border-radius: 4px; color: var(--fg); }
 a.cite { color: var(--accent); text-decoration: none; font-family: var(--sans); font-size: 0.86em; font-weight: 500; }
 a.cite:hover { text-decoration: underline; }
-.env { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: #fcfdfb; border-radius: 6px; padding: 14px 18px; margin: 18px 0; font-size: 15.5px; }
+.env { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: #fcfdfb; border-radius: 6px; padding: 14px 18px; margin: 18px 0; font-size: 15.3px; }
 .env.warn { border-left-color: var(--warn); background: #fffcf5; }
 .env-head { font: 700 13.5px var(--sans); color: var(--fg); margin-bottom: 6px; }
 figure { margin: 22px 0; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
@@ -64,7 +64,7 @@ figure svg { width: 100%; height: auto; display: block; }
 figcaption { font: 400 13px/1.5 var(--sans); color: var(--muted); margin-top: 10px; }
 figcaption strong { color: var(--fg); }
 .tbl-wrap { overflow-x: auto; margin: 18px 0; }
-table.acad { width: 100%; border-collapse: collapse; font: 400 13px/1.45 var(--sans); font-variant-numeric: tabular-nums; border-top: 2px solid var(--fg); border-bottom: 2px solid var(--fg); }
+table.acad { width: 100%; border-collapse: collapse; font: 400 12.8px/1.45 var(--sans); font-variant-numeric: tabular-nums; border-top: 2px solid var(--fg); border-bottom: 2px solid var(--fg); }
 table.acad caption { caption-side: top; text-align: left; font: 400 13.2px/1.45 var(--sans); color: var(--muted); margin-bottom: 8px; }
 table.acad caption strong { color: var(--fg); }
 table.acad th, table.acad td { padding: 7px 9px; text-align: left; border-bottom: 1px solid var(--line); }
@@ -72,10 +72,10 @@ table.acad thead th { font-weight: 600; border-bottom: 1.5px solid var(--fg); ba
 table.acad td.num, table.acad th.num { text-align: right; }
 table.acad td.good { color: var(--good); font-weight: 600; }
 table.acad td.warn { color: var(--warn); font-weight: 600; }
-table.acad td.mono { font-family: var(--mono); font-size: 11.8px; }
+table.acad td.mono { font-family: var(--mono); font-size: 11.6px; }
 .eq-block { padding: 4px 0; margin: 8px 0; text-align: center; font-size: 0.94em; }
 ol.refs { font: 400 13.5px/1.55 var(--sans); padding-left: 26px; color: var(--fg); }
-ol.refs li { margin-bottom: 9px; scroll-margin-top: 80px; }
+ol.refs li { margin-bottom: 8px; scroll-margin-top: 80px; }
 ol.refs li:target { background: var(--accent-soft); padding: 4px 8px; border-radius: 4px; }
 ol.refs a { color: var(--accent); text-decoration: none; }
 ol.refs a:hover { text-decoration: underline; }
@@ -83,11 +83,11 @@ ol.refs a:hover { text-decoration: underline; }
 .bibtex-box pre { margin: 8px 0 0; font: 12px/1.5 var(--mono); overflow-x: auto; color: var(--fg); }
 @media print {
   .topbar, aside.toc, .no-print { display: none !important; }
-  body { background: #fff; font-size: 10.5pt; line-height: 1.48; }
+  body { background: #fff; font-size: 10.2pt; line-height: 1.46; }
   .shell { display: block; max-width: 100%; padding: 0; }
   article.paper { border: 0; box-shadow: none; padding: 0; }
   figure, .env, table.acad { break-inside: avoid; }
-  .eq-block { overflow: visible; font-size: 0.9em; }
+  .eq-block { overflow: visible; font-size: 0.88em; }
 }
 </style>
 </head>
@@ -98,12 +98,12 @@ ol.refs a:hover { text-decoration: underline; }
     <a class="brand" href="../"><span class="brand-dot"></span>TokenScope</a>
     <div class="nav-links">
       <a href="../">Home</a>
-      <a class="primary" href="../demo/">Live WebGPU + WASM Demo</a>
-      <a href="../auditor/">Auditor UI</a>
+      <a class="primary" href="../ts03/">Live 30L TS03 WASM Verifier</a>
+      <a href="../demo/">WebGPU Demo</a>
       <a href="./tokenscope.pdf" download>PDF</a>
       <a href="./tokenscope.tex" download>LaTeX (.tex)</a>
       <a href="./references.bib" download>BibTeX (.bib)</a>
-      <button type="button" onclick="window.print()">Print / Save PDF</button>
+      <button type="button" id="printBtn">Print / Save PDF</button>
     </div>
   </div>
 </div>
@@ -114,11 +114,11 @@ ol.refs a:hover { text-decoration: underline; }
     <ol>
       <li><a href="#sec-abstract">Abstract</a></li>
       <li><a href="#sec-intro">1. Introduction</a></li>
-      <li><a href="#sec-threat">2. Threat Model &amp; Limitations</a></li>
-      <li><a href="#sec-engine">3. Exact-INT8 Engine (TS02)</a></li>
-      <li><a href="#sec-ts02">4. Composed TS02 Reference</a></li>
-      <li><a href="#sec-eval">5. Empirical Evaluation</a></li>
-      <li><a href="#sec-related">6. Related Work &amp; Frontiers</a></li>
+      <li><a href="#sec-engine">2. Deterministic Exact-INT8 Engine</a></li>
+      <li><a href="#sec-ts03">3. TS03 Zero-Weight Proofs</a></li>
+      <li><a href="#sec-ts03r">4. TS03R Receipts &amp; Fraud Proofs</a></li>
+      <li><a href="#sec-router">5. Router Blueprint &amp; AI 2027</a></li>
+      <li><a href="#sec-eval">6. Empirical Results &amp; Audits</a></li>
       <li><a href="#sec-conclusion">7. Conclusion</a></li>
       <li><a href="#sec-refs">References</a></li>
     </ol>
@@ -126,225 +126,338 @@ ol.refs a:hover { text-decoration: underline; }
 
   <article class="paper">
     <header class="paper-head">
-      <div class="preprint-tag">Technical Paper v0.2.0 &middot; NVIDIA L4 &amp; T4 Ground Truth &middot; December 2026</div>
-      <h1 class="paper-title">TokenScope: Batch-Invariant Cross-GPU Exact-INT8 Replay Auditing and Composed $\mathbb{F}_{p^2}$ Reference Verification for Public-Weight LLMs</h1>
+      <div class="preprint-tag">Technical Paper &middot; TokenScope v0.3.0 &middot; December 2026</div>
+      <h1 class="paper-title">TokenScope: Zero-Weight Cryptographic Proofs of 30-Layer LLM Inference, Commit-and-Prove Receipts, and Router-Scale Verifiable Serving</h1>
       <div class="author-block">Ian McLaughlin</div>
       <div class="affil">
-        <code>50029473+ianm199@users.noreply.github.com</code> &middot;
-        Code &amp; Archived Benchmarks: <a href="https://github.com/ianm199/tokenscope">github.com/ianm199/tokenscope</a>
+        <a href="https://github.com/ianm199/tokenscope">github.com/ianm199/tokenscope</a> &middot;
+        Live 30-Layer Browser Verifier: <a href="https://ianm199.github.io/tokenscope/ts03/">ianm199.github.io/tokenscope/ts03/</a>
       </div>
     </header>
 
-    <section class="abstract-box" id="sec-abstract">
+    <div class="abstract-box" id="sec-abstract">
       <h2>Abstract</h2>
       <p>
-        Untrusted inference providers serving open-weight large language models can downgrade weights to 4-bit precision, substitute smaller checkpoints, apply covert fine-tuning updates, alter biases or normalization gains, truncate generations early, or forge returned tokens while advertising an honest model identifier. Standard <code>BF16</code> engines suffer from non-associative floating-point rounding across KV-cache decode and parallel prefill: across 10 WikiText-2 prompts (640 generated tokens) on an NVIDIA L4 GPU, <code>BF16</code> KV-cache decode versus <code>BF16</code> prefill produces <strong>11/640 greedy token flips</strong> (1.72%, max $L_\infty = 4.61$) on <code>Qwen2.5-7B-Instruct</code> and <strong>6/640 flips</strong> (0.94%, max $L_\infty = 0.69$) on <code>Qwen2.5-1.5B-Instruct</code>.
+        Untrusted inference providers serving open-weight large language models can downgrade precision to 4-bit, substitute smaller checkpoints, apply covert fine-tuning updates, or edit returned tokens while advertising an honest model name. Standard <code>BF16</code> engines suffer from non-associative floating-point rounding between KV-cache decode and parallel prefill: across 10 WikiText-2 prompts (640 tokens) on an NVIDIA L4 GPU, <code>BF16</code> decode versus <code>BF16</code> prefill produces <strong>11/640 greedy flips</strong> (1.72%) on <code>Qwen2.5-7B-Instruct</code> and <strong>6/640 flips</strong> (0.94%) on <code>Qwen2.5-1.5B-Instruct</code>.
       </p>
       <p>
-        We present <strong>TokenScope</strong> (<code>v0.2.0</code>), combining (1) a fused CUDA-Graph exact-<code>INT8</code> execution engine and deterministic single-pass replay auditor with (2) <code>TS02</code>, a composed $\mathbb{F}_{p^2}$ + Reed&ndash;Solomon Ligero SHA-256 Merkle PCS reference verifier compiled to zero-dependency native Rust and browser WebAssembly. Replacing every transformer operation&mdash;linear projections, <code>RMSNorm</code>, <code>RoPE</code>, <code>SiLU</code>, 14-bit Flash-style $O(S)$ causal attention, and seeded $T>0$ nucleus (<code>top_p</code>) sampling&mdash;with associative integer arithmetic and canonical CPU IEEE-754 <code>float64</code> weight quantization yields <strong>0-bit identical</strong> <code>int32</code> logits across <code>B=1..32</code> CUDA-Graph decode, single-pass prefill replay, pure-integer CPU reference, and distinct GPU microarchitectures: <code>Qwen2.5-1.5B-Instruct</code> (raw weights, digest <code>56f95d1e...</code>) generated on NVIDIA Ada Lovelace L4 (<code>SM 8.9</code>) and independently replayed on NVIDIA Turing Tesla T4 (<code>SM 7.5</code>) matches <code>model_digest</code> and all 7,900,672 <code>int32</code> logits (<code>logits_sha256</code>) to 0 bits. Inside live single-sequence eager greedy <code>vLLM 0.35.0</code> (<code>max_num_seqs=1</code>, <code>enforce_eager=True</code>, <code>dtype="float32"</code>), our out-of-tree adapter serves at 103.89&nbsp;tok/s output (0.62&nbsp;s across two 32-token prompts) and matches standalone replay on 64/64 generated tokens.
+        We present <strong>TokenScope</strong> (<code>v0.3.0</code>), a verifiable open-weight inference stack combining three layers: (1) an associative exact-<code>INT8</code> CUDA execution engine achieving <strong>0-bit parity</strong> across batch sizes $B=1\dots32$, pure-integer CPU reference, live single-sequence <code>vLLM 0.35.0</code>, and distinct GPU microarchitectures (Ada Lovelace L4 <code>SM 8.9</code> == Turing Tesla T4 <code>SM 7.5</code> across 7,900,672 logits); (2) <strong><code>TS03</code></strong>, a zero-weight cryptographic proof of inference over $\mathbb{F}_{(2^{61}-1)^2}$ using rate-$1/8$ BaseFold PCS, 4 GKR-LogUp projective rational-sum trees (eliminating inverse witness commitments), virtual range-check complements, general GQA attention, and runtime-exact softmax clamping; and (3) <strong><code>TS03R</code></strong>, a 256-byte RFC 8032 Ed25519 commit-and-prove receipt signing the exact 16-byte multilinear logit fingerprint $\mathrm{eval\_fp} = \mathrm{MLE}(\mathrm{logits}_{q14})(r_{\mathrm{fp}})$, natively opened inside every <code>TS03</code> proof.
       </p>
       <p>
-        On NVIDIA L4, offline batched CUDA-Graph exact-<code>INT8</code> decode outperforms eager PyTorch <code>BF16</code> (<code>transformers</code>): <strong>114.0&ndash;1,777.0&nbsp;tok/s</strong> ($B=1\dots32$) on <code>Qwen2.5-1.5B</code> (vs. 30.0&ndash;234.2&nbsp;tok/s eager <code>BF16</code> at 64 tok) and <strong>31.6&ndash;340.5&nbsp;tok/s</strong> ($B=1\dots16$) on <code>Qwen2.5-7B</code> (vs. 17.1&ndash;127.1&nbsp;tok/s eager <code>BF16</code> at 32 tok). Offline SmoothQuant folding plus 14-bit Flash integer attention achieves <strong>11.057</strong> vs. 10.707 <code>BF16</code> (+3.26%, 1.5B) and <strong>8.623</strong> vs. 8.319 <code>BF16</code> (+3.65%, 7B) across the full 297,984-token WikiText-2 test split, and <strong>351/500 (70.2%)</strong> vs. 360/500 (72.0%) on 500-question MMLU (<code>sq_a0.70_novo</code>, WT-2 8.637 / +3.82%). Single-pass replay completes in <strong>17.7&nbsp;ms</strong> (1.5B) and <strong>42.9&nbsp;ms</strong> (7B) at $S=64$ (558.7&nbsp;ms at $S=1{,}024$, 22.03&nbsp;s at $S=8{,}192$), catching <strong>21/21</strong> output-altering red-team trials across 3 prompts (7/7 output-altering attacks) plus 2/2 live 7B EOS/truncation attacks with 0% provider proving work while leaving a single-LSB 1-weight edit output-invisible (0/3 token flips). Finally, our composed <code>TS02</code> reference verifier checks a 2-layer synthetic Transformer ($D=16, D_{\mathrm{ffn}}=32, H=2, H_{\mathrm{kv}}=1, V=32, S=4$; 1,043 + 12 claims; fixed $t=128$ PCS queries giving $\ge 106$ provable unique-decoding bits; 1,269.1&nbsp;KB bundle = 12.9&nbsp;KB public weights + 1,256.2&nbsp;KB proof; 33.9&nbsp;s CPU prover) in <strong>21.7&nbsp;ms</strong> natively and <strong>33.6&nbsp;ms</strong> in 243&nbsp;KB browser WebAssembly while rejecting 20/20 Python adversarial attacks and 7 Rust tamper tests.
+        On a single NVIDIA L4 GPU, <code>TS03</code> pre-commits all <strong>134,515,008 parameters</strong> of full 30-layer <code>HuggingFaceTB/SmolLM2-135M-Instruct</code> in 111.95 s to one 32-byte digest and proves a real 12-token English completion ($S=16$, 37,343 claims) into a <strong>2.38 MiB bundle carrying 0 bytes of model weights</strong> (655.6 s prove). Our zero-dependency Rust verifier checks the full 30-layer bundle in <strong>194.9 ms</strong> natively and <strong>297.7 ms</strong> in <strong>472 KB browser WebAssembly</strong> with zero GPU and zero downloaded weights. Live <code>TS03R</code> receipts convict both a secret <code>INT4</code> downgrade and a 1-bit Layer-17 weight flip that leaves output text identical while shifting 344,051/786,432 logits. Finally, we specify a three-tier deployment architecture for inference routers such as OpenRouter and analyze what software proofs solve&mdash;and what requires physical hardware metering&mdash;for AI 2027 inference-only compute governance.
       </p>
-    </section>
+    </div>
 
     <h2 class="sec" id="sec-intro">1. Introduction</h2>
     <p>
-      Open-weight large language models including Qwen2.5 <a class="cite" href="#ref-15">[15]</a> and SmolLM2 <a class="cite" href="#ref-16">[16]</a> are widely served through multi-provider API routers and third-party inference endpoints. An untrusted provider faces direct economic incentives to cheat: quantizing weights to 4-bit halves memory bandwidth, swapping to a smaller checkpoint cuts compute by an order of magnitude, covert fine-tuning alters behavior, and truncating or post-editing completions saves decode cost while returning an honest HTTP header. Related questions about verifying neural network execution also motivate broader AI compute-governance discussions <a class="cite" href="#ref-17">[17]</a>, <a class="cite" href="#ref-18">[18]</a>, <a class="cite" href="#ref-19">[19]</a>, although those works focus on training-run monitoring or macro-level hardware tracking.
+      Open-weight language models such as Qwen2.5 <a class="cite" href="#ref-15">[15]</a> and SmolLM2 <a class="cite" href="#ref-16">[16]</a> are served through multi-provider API routers and third-party inference endpoints. An untrusted provider faces direct financial incentives to quantize weights secretly to 4-bit, swap to a smaller checkpoint, apply covert fine-tuning, or modify output tokens. Simultaneously, AI compute-governance proposals such as AI 2027 <a class="cite" href="#ref-19">[19]</a>, Chinchilla compute monitoring <a class="cite" href="#ref-17">[17]</a>, and hardware compute governance frameworks <a class="cite" href="#ref-18">[18]</a> ask whether datacenters can be allowed to sell inference from approved, frozen checkpoints while being prevented from running unauthorized recursive self-improvement (RSI) training.
     </p>
     <p>
-      Prior inference verification approaches occupy three regimes: (i) zero-knowledge ML systems such as zkLLM <a class="cite" href="#ref-10">[10]</a> and DeepProve <a class="cite" href="#ref-11">[11]</a> target <em>private</em> weights using heavy polynomial commitments; (ii) floating-point activation hashing schemes such as TOPLOC <a class="cite" href="#ref-12">[12]</a> operate on unmodified <code>BF16</code> engines and rely on tolerance windows to absorb non-associative hardware rounding; and (iii) hardware enclaves (TEEs) rely on silicon vendor attestation and specific datacenter SKUs.
+      Prior verification approaches leave a gap between practical serving and zero-weight cryptographic proofs: private-weight zkML systems such as <em>zkLLM</em> <a class="cite" href="#ref-10">[10]</a> and <em>DeepProve</em> <a class="cite" href="#ref-11">[11]</a> incur heavy per-call proving latency that blocks 100%-of-traffic serving; activation-hashing systems such as <em>TOPLOC</em> <a class="cite" href="#ref-12">[12]</a> rely on tolerance windows over non-associative <code>BF16</code>; and earlier public-weight reference verifiers (including TokenScope <code>TS02</code>) bundled all model weights inside the proof file, keeping verification linear in parameter count.
     </p>
     <p>
-      <strong>Central Systems Insight.</strong> Open-weight models have public parameters. Making serving <em>associative and bit-exact</em> in exact integer arithmetic causes autoregressive CUDA-Graph decode ($B=1\dots32$), single-pass causal-prefill replay, pure-integer CPU execution, and distinct GPU microarchitectures to produce 0-bit identical <code>int32</code> logits. Alongside production deterministic replay on 7B models, building and adversarially hardening a composed cryptographic reference verifier (<code>TS02</code>) provides an inspectable end-to-end blueprint on a 2-layer Transformer verified in native Rust and browser WebAssembly.
+      <strong>TokenScope <code>v0.3.0</code></strong> closes this gap by separating <em>live commitment</em> from <em>on-demand zero-weight proving</em>:
     </p>
+    <ol>
+      <li><strong>Deterministic exact-<code>INT8</code> serving (7B scale):</strong> Nine fused CUDA kernels achieve 0-bit parity across $B=1\dots32$, CPU reference, live single-sequence <code>vLLM 0.35.0</code>, and distinct NVIDIA GPU architectures (L4 == T4), with 17.7&ndash;42.9 ms single-pass replay at $S=64$.</li>
+      <li><strong><code>TS03</code> zero-weight cryptographic proof of full 30-layer <code>SmolLM2-135M</code>:</strong> Offline BaseFold <a class="cite" href="#ref-20">[20]</a> weight commitment pins all 134.5M parameters into 32 bytes; four Papini&ndash;Hab&ouml;ck GKR-LogUp trees <a class="cite" href="#ref-7">[7]</a> and virtual upper-bound complements delete inverse witness commitments; one L4 proves all 30 layers into a 2.38 MiB bundle verified in 194.9 ms Rust / 297.7 ms browser WASM.</li>
+      <li><strong><code>TS03R</code> commit-and-prove receipts:</strong> Every API call signs a 256-byte RFC 8032 Ed25519 <a class="cite" href="#ref-21">[21]</a> receipt over $\mathrm{eval\_fp} = \mathrm{MLE}(\mathrm{logits}_{q14})(r_{\mathrm{fp}})$, which every <code>TS03</code> proof natively opens so any third party can convict token or logit cheats on demand.</li>
+      <li><strong>Three-tier router blueprint &amp; AI 2027 governance analysis:</strong> We specify how OpenRouter-style routers combine 100% live receipts, 1% replay screening, and rare Tier-3 <code>TS03</code> or 1-layer-bisection disputes, and establish the exact boundary between software proofs and hardware FLOP metering.</li>
+      <li><strong>Independent red-team &amp; cryptographic audits:</strong> Both an active red-team subagent (31 PoCs) and an independent high-effort Fable 5.2 audit verified zero breaks in the core cryptography and surfaced real integration vulnerabilities that were fixed and regression-tested before release.</li>
+    </ol>
 
-    <h2 class="sec" id="sec-threat">2. Threat Model, Preconditions, and Limitations</h2>
+    <h2 class="sec" id="sec-engine">2. Threat Model and Deterministic Exact-INT8 Engine</h2>
     <p>
-      An untrusted provider $\mathcal{P}$ advertises serving public model $M$ identified by its complete parameter digest $H(M)$. An independent auditor $\mathcal{V}$ holds $M$, the client's raw prompt text, canonical tokenizer, chat template, and requested sampling parameters $(T, \mathrm{top\_p}, \sigma, L_{\max}, \mathrm{eos})$ (replay mode), or receives a self-contained <code>TS02B</code> bundle containing public parameters and proof (cryptographic mode), and audits a random fraction $r$ of completed turns post-hoc. A bounded adversary $\mathcal{P}^*$ may spoof headers and modify weights, scale factors, biases, <code>RMSNorm</code> gains, positional encodings, sampling logic, termination metadata, or returned tokens.
+      An untrusted provider $\mathcal{P}$ advertises serving a public model $M$ identified by its 32-byte weight commitment digest $D(M)$. A bounded adversary $\mathcal{P}^*$ may alter weights, scales, biases, normalization gains, positional encodings, sampling logic, termination metadata, or returned tokens.
     </p>
-
-    <div class="env">
-      <div class="env-head">Proposition 1 (Deterministic Replay Soundness and Spot-Audit Detection).</div>
-      <p>Assume an independent auditor holds public model $M$, the client's raw prompt text, canonical tokenizer, chat template, and requested sampling parameters $(T, \mathrm{top\_p}, \sigma, L_{\max}, \mathrm{eos})$, and re-tokenizes locally. Let $F_M(p; T, \mathrm{top\_p}, \sigma)$ denote deterministic exact-<code>INT8</code> execution of $M$. On any audited turn $(p, g)$:</p>
-      <ol style="margin:4px 0 0;padding-left:20px;">
-        <li><strong>Cross-batch &amp; cross-GPU completeness:</strong> Honest KV-cache decode ($B=1\dots32$ on standalone <code>ExactInt8QwenModel</code> across L4 and T4; or $B=1$ greedy via <code>vLLM 0.35.0</code>) matches single-pass causal-prefill replay with probability $1$.</li>
-        <li><strong>Zero-error soundness:</strong> For any $g \neq F_M(p; T, \mathrm{top\_p}, \sigma)$ or invalid EOS/truncation claim (when $L_{\max}$ and $\mathrm{eos}$ are supplied), single-pass replay rejects with probability $1$ ($\varepsilon = 0$).</li>
-        <li><strong>Spot-audit detection:</strong> Across $n$ output-altering cheating turns audited independently with probability $r \in (0, 1]$, detection probability is $1 - (1 - r)^n$ ($>99\%$ within $459$ turns at $r = 1\%$).</li>
-      </ol>
+    <p>
+      Residual activations reside in signed <code>Q14</code> <code>int32</code> ($Q_{\mathrm{scale}} = 2^{14}$). For input $X \in \mathbb{Z}^{M \times K}$, offline per-channel weights $W \in [-127, 127]^{N \times K}$ quantized in canonical CPU IEEE-754 <code>float64</code>, public <code>Q22</code> multiplier $m_W \in \mathbb{Z}_{>0}^N$, and optional <code>Q14</code> bias $b \in \mathbb{Z}^N$:
+    </p>
+    <div class="eq-block">
+      $$s_X[i] = \max\!\left(1,\, \left\lfloor\frac{\max_k |X[i,k]| + 126}{127}\right\rfloor\right), \quad \hat{X}[i,k] = \mathrm{clamp}\!\left(\mathrm{trunc\_div}\!\left(X[i,k] \pm \lfloor s_X[i]/2 \rfloor,\, s_X[i]\right), -127, 127\right)$$
+      $$A[i,j] = \sum_{k=0}^{K-1} \mathrm{int32}(\hat{X}[i,k]) \cdot \mathrm{int32}(W[j,k]), \quad Y[i,j] = \mathrm{int32}\!\left(\left(\mathrm{int64}(A[i,j]) \cdot s_X[i] \cdot m_W[j] + 2^{21}\right) \gg 22\right) + b[j]$$
     </div>
+    <p>
+      For all Transformer widths $K \le 131{,}072$, $K \cdot 127^2 < 2^{31}-1$, making $A[i,j]$ strictly associative across batch sizes, tiling schedules, and GPU microarchitectures. All four 65,536-entry <code>int32</code> lookup tables (<code>inv_rms_q14</code>, <code>silu_q9</code>, <code>exp_q14</code>, <code>id_u16</code>) and <code>RoPE</code> tables are generated in 40-digit Python <code>Decimal</code> and verified against pinned SHA-256 digests in Python and Rust. Attention streams causal keys and values in $O(S)$ via 14-bit Flash-style integer softmax.
+    </p>
 
+    <div class="tbl-wrap">
+      <table class="acad">
+        <caption><strong>Table 1.</strong> Measured NVIDIA L4 exact-<code>INT8</code> engine throughput (offline batched <code>generate_batch</code>), single-pass replay latency, and full-split (297,984-token) WikiText-2 quality (archived in <code>vectors/wave1_l4_results.json</code>, <code>wave1_7b_quality.json</code>).</caption>
+        <thead>
+          <tr>
+            <th>Model (SmoothQuant Digest)</th>
+            <th class="num">INT8 $B=1$</th>
+            <th class="num">$B=8$</th>
+            <th class="num">$B=16/32$</th>
+            <th class="num">Eager BF16 $B=1/8$</th>
+            <th class="num">Replay $S=64$</th>
+            <th class="num">$S=512$</th>
+            <th class="num">$S=1024$</th>
+            <th class="num">Full WT-2 vs. BF16</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="mono">Qwen2.5-1.5B (04999f20)</td>
+            <td class="num good">114.0 tok/s</td>
+            <td class="num good">714.7</td>
+            <td class="num good">1,112 / 1,777</td>
+            <td class="num">30.0 / 234.2</td>
+            <td class="num good">17.7 ms</td>
+            <td class="num">78.0 ms</td>
+            <td class="num">231.3 ms</td>
+            <td class="num">11.06 vs. 10.71 (+3.26%)</td>
+          </tr>
+          <tr>
+            <td class="mono">Qwen2.5-7B (a614453a)</td>
+            <td class="num good">31.6 tok/s</td>
+            <td class="num good">209.5</td>
+            <td class="num good">340.5 / &mdash;</td>
+            <td class="num">17.1 / 127.1</td>
+            <td class="num good">42.9 ms</td>
+            <td class="num">214.5 ms</td>
+            <td class="num">558.7 ms</td>
+            <td class="num">8.62 vs. 8.32 (+3.65%)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>
+      Cross-GPU replay of <code>Qwen2.5-1.5B-Instruct</code> generated on Ada Lovelace L4 (<code>SM 8.9</code>) and replayed on Turing Tesla T4 (<code>SM 7.5</code>) matches all 7,900,672 <code>int32</code> logits to 0 bits (<code>vectors/cross_gpu_parity.json</code>). Under 500-question MMLU (<code>sq_a0.70_novo</code>), <code>Qwen2.5-7B</code> exact-<code>INT8</code> scores 351/500 (70.2%) versus 360/500 (72.0%) for <code>BF16</code>. Inside live <code>vLLM 0.35.0</code> <a class="cite" href="#ref-14">[14]</a> (<code>max_num_seqs=1</code>, eager, greedy), our out-of-tree plugin serves at 103.89 tok/s and matches standalone replay on 64/64 tokens.
+    </p>
+
+    <h2 class="sec" id="sec-ts03">3. <code>TS03</code>: Zero-Weight Cryptographic Proof of Inference</h2>
+    <p>
+      Scaling cryptographic proofs from a 2-layer toy Transformer (<code>TS02</code>) to full 30-layer <code>SmolLM2-135M-Instruct</code> ($D=576, D_{\mathrm{ffn}}=1{,}536, H=9, H_{\mathrm{kv}}=3, V=49{,}152$) required removing four walls: linear-in-weights proof bundles, $O(\sqrt{N})$ Ligero openings, inverse witness blowup, and power-of-two architectural restrictions.
+    </p>
+    <h3 class="subsec">3.1 Rate-1/8 BaseFold PCS and Offline 32-Byte Weight Commitment</h3>
+    <p>
+      Over Mersenne prime $p = 2^{61}-1$ and its quadratic extension $\mathbb{F}_{p^2} = \mathbb{F}_p[u]/(u^2+1)$ ($|\mathbb{F}_{p^2}| \approx 2^{122}$, exact $2^{62}$ roots of unity), <code>TS03</code> uses rate-$\rho = 1/8$ <strong>BaseFold</strong> <a class="cite" href="#ref-20">[20]</a> (<code>tokenscope/ts03_basefold.py</code>, <code>crates/tokenscope-core/src/basefold.rs</code>):
+    </p>
+    <ul>
+      <li><strong>Interleaved MSB Sumcheck &amp; $O(N)$ batching:</strong> Bit-reversed Radix-2 NTT encodes $\mathbb{F}_p$ witness arenas (8 B/elem) into rate-$1/8$ Reed&ndash;Solomon codewords whose 2-to-1 FRI folds match MSB multilinear folding. Local-slice <code>eq</code> scattering batches all $K$ evaluation claims in $O(N)$ inside the BaseFold folding loop.</li>
+      <li><strong>8-to-1 coset Merkle multi-proofs &amp; 32-byte weight digest:</strong> Grouping 8 evaluations per SHA-256 Merkle leaf (<code>fold_log = 3</code>) produces $O(\log^2 N)$ proofs (~2.38 MiB at $N=2^{29}$). Offline <code>PublicWeightCommitment</code> commits all weights, scales, biases, normalization gains, and <code>RoPE</code> tables once into $D(M) = \mathrm{SHA256}(\texttt{"TS03-WEIGHT-COMMIT:"} \parallel \mathrm{arch}_{32\mathrm{B}} \parallel \mathrm{weight\_root})$. Bundles carry <strong>0 bytes of model weights</strong>.</li>
+      <li><strong>Exact BCIKS20 security accounting:</strong> Fixed constants $\rho = 1/8$ and $t = 128$ queries yield $\approx 106$-bit query soundness in the unique-decoding regime ($\delta = 7/16$, $-128\log_2(9/16) = 106.25$ bits) <a class="cite" href="#ref-9">[9]</a>. Accounting for fold-phase proximity-gap error at codeword length $8N \approx 2^{32}$ over $|\mathbb{F}_{p^2}| = 2^{122}$ gives <strong>$\approx 85$-bit provable fold-phase soundness</strong> at $N = 2^{29}$.</li>
+    </ul>
+
+    <h3 class="subsec">3.2 GKR-LogUp, Virtual Complements, General GQA, Clamping, and CUDA Prover</h3>
+    <ul>
+      <li><strong>Zero inverse witness (<code>W_inv</code> deleted):</strong> Four Papini&ndash;Hab&ouml;ck projective rational-sum GKR binary trees <a class="cite" href="#ref-7">[7]</a> (<code>gkr:u16</code>, <code>gkr:u16c</code>, <code>gkr:silu</code>, <code>gkr:exp</code>) check non-zero root denominators and eliminate inverse PCS commitments completely.</li>
+      <li><strong>Virtual range-check complements:</strong> All upper-bound complement slices $B[i] - \mathrm{U16\_POOL}[i]$ are deleted from the witness arena and evaluated virtually inside <code>gkr:u16c</code> via closed-form <code>eval_u16_bounds_mle</code>.</li>
+      <li><strong>General GQA, arbitrary $S$, and runtime-exact clamping:</strong> Non-power-of-two GQA ratios ($\mathrm{gqa} = 3, 6, 7$, including <code>SmolLM2-135M</code> $H=9, H_{\mathrm{kv}}=3$) use degree-2 grouped QK/PV Sumchecks and KV step-binding claims. Arbitrary $2 \le S \le \mathrm{rope\_max\_pos}$ uses $\mathrm{lt}(r_s, S)$ bias masking and 2D $(S_p, H_p)$ quantization layouts. Causal softmax proves $\mathrm{exp\_diff} = \min(\mathrm{mask}\cdot(\max_s - \mathrm{score}), 65535)$ via a boolean clamping gadget.</li>
+      <li><strong>1&times; NVIDIA L4 CUDA Prover:</strong> Exploiting $\overline{\omega} = \omega^{-1}$ conjugate symmetry in $\mathbb{F}_{p^2}$ evaluates all 8 cosets using 5 NTTs (37.5% fewer NTTs, $8\times$ lower VRAM), paired with 512 KB L2-cached 2-table factored twiddles, sequential 8-residue GPU SHA-256 Merkle streaming, in-place BaseFold folding, and CUDA GKR-LogUp (0.92 s for $2^{26}$ elements).</li>
+    </ul>
+
+    <h2 class="sec" id="sec-ts03r">4. <code>TS03R</code>: Commit-and-Prove Receipts and Self-Contained Fraud Proofs</h2>
+    <p>
+      To avoid proving every live response, <code>TS03R</code> (<code>tokenscope/ts03_receipt.py</code>) signs a compact commit-and-prove receipt at serving time ($<1$ ms on GPU, 256 bytes wire size for 12 output tokens, 0 stored witness bytes):
+    </p>
+    <div class="eq-block">
+      $$r_{\mathrm{fp}} = r_v \parallel r_s \leftarrow \mathrm{FS}(\texttt{"TS03-RECEIPT-FP"},\, D(M),\, p,\, g,\, (S,V)), \qquad \mathrm{eval\_fp} = \mathrm{MLE}(\mathrm{logits}_{q14})(r_{\mathrm{fp}}) \in \mathbb{F}_{p^2}$$
+    </div>
+    <p>
+      The provider signs $(D(M), \mathrm{SHA256}(p), |p|, |g|, g, \mathrm{sampling\_seed}, \mathrm{eval\_fp}, \mathrm{timestamp\_ms})$ using RFC 8032 Ed25519 <a class="cite" href="#ref-21">[21]</a> (verified in 0.40 ms via native browser WebCrypto). Every <code>TS03</code> proof natively appends the single claim $(\texttt{lm\_head:y\_q14}, r_{\mathrm{fp}}, \mathrm{eval\_fp})$ into its <code>bf:main</code> BaseFold batch (+16 bytes, zero extra queries), so both native Rust and browser WebAssembly output the cryptographically verified $\mathrm{eval\_fp}$ directly.
+    </p>
+    <p>
+      The self-contained fraud adjudicator (<code>verify_fraud_proof_against_receipt</code>) verifies the receipt against pinned $D(M)$ and pinned provider public key (rejecting small-order torsion keys/nonces and integer/JSON malleability), runs the real <code>TS03</code> verifier on the challenger's <code>.ts03b</code> bundle, enforces equal completion lengths $|g_{\mathrm{rcpt}}| = |g_{\mathrm{proof}}|$, and convicts whenever greedy tokens contradict or whenever matching tokens carry a contradicting $\mathrm{eval\_fp}$.
+    </p>
+
+    <h2 class="sec" id="sec-router">5. Router Deployment Blueprint and AI 2027 Governance Analysis</h2>
+
+    <h3 class="subsec">5.1 Three-Tier OpenRouter Architecture</h3>
+    <p>
+      Multi-provider inference routers serving open models such as <code>Qwen2.5-7B-Instruct</code> (7.6B) or <code>Qwen2.5-32B-Instruct</code> (32.5B) can deploy TokenScope via three tiers (Figure 1):
+    </p>
+
+    <figure>
+      <svg viewBox="0 0 760 278" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Three-tier OpenRouter TokenScope architecture">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#565d68"/>
+          </marker>
+        </defs>
+        <!-- Tier 1 -->
+        <rect x="8" y="8" width="744" height="78" rx="7" fill="#f5f4ef" stroke="#d8d4ca"/>
+        <text x="20" y="25" font-family="Inter,sans-serif" font-size="11" font-weight="700" fill="#0b726b">TIER 1 &middot; LIVE SERVING (100% OF CALLS &middot; &lt;1 ms, 256 B RECEIPT, 0 B STORED WITNESS)</text>
+        <rect x="20" y="34" width="130" height="42" rx="5" fill="#fff" stroke="#cfcac0"/>
+        <text x="85" y="52" text-anchor="middle" font-family="Inter,sans-serif" font-size="11.5" font-weight="600" fill="#181a1f">User / Client</text>
+        <text x="85" y="67" text-anchor="middle" font-family="Inter,sans-serif" font-size="10.5" fill="#565d68">Sends prompt</text>
+        <line x1="150" y1="55" x2="176" y2="55" stroke="#565d68" stroke-width="1.4" marker-end="url(#arr)"/>
+
+        <rect x="180" y="34" width="142" height="42" rx="5" fill="#fff" stroke="#cfcac0"/>
+        <text x="251" y="52" text-anchor="middle" font-family="Inter,sans-serif" font-size="11.5" font-weight="600" fill="#181a1f">Router (OpenRouter)</text>
+        <text x="251" y="67" text-anchor="middle" font-family="Inter,sans-serif" font-size="10.5" fill="#565d68">Routes &amp; logs receipt</text>
+        <line x1="322" y1="55" x2="348" y2="55" stroke="#565d68" stroke-width="1.4" marker-end="url(#arr)"/>
+
+        <rect x="352" y="34" width="184" height="42" rx="5" fill="#fff" stroke="#cfcac0"/>
+        <text x="444" y="52" text-anchor="middle" font-family="Inter,sans-serif" font-size="11.5" font-weight="600" fill="#181a1f">Provider GPU (Exact-Int)</text>
+        <text x="444" y="67" text-anchor="middle" font-family="Inter,sans-serif" font-size="10.5" fill="#565d68">Runs Qwen + 16 B eval_fp</text>
+        <line x1="536" y1="55" x2="562" y2="55" stroke="#565d68" stroke-width="1.4" marker-end="url(#arr)"/>
+
+        <rect x="566" y="34" width="174" height="42" rx="5" fill="#e6f4f2" stroke="#0b726b"/>
+        <text x="653" y="52" text-anchor="middle" font-family="Inter,sans-serif" font-size="11.5" font-weight="600" fill="#0b726b">Text + 256 B Ed25519</text>
+        <text x="653" y="67" text-anchor="middle" font-family="Inter,sans-serif" font-size="10.5" fill="#181a1f">Locks tokens &amp; logits</text>
+
+        <!-- Tier 2 -->
+        <rect x="8" y="98" width="744" height="78" rx="7" fill="#fffcf5" stroke="#e3d2b0"/>
+        <text x="20" y="115" font-family="Inter,sans-serif" font-size="11" font-weight="700" fill="#92400e">TIER 2 &middot; AUTOMATED REPLAY SCREENING (~1% SAMPLE &middot; 43 ms AT 7B S=64 &middot; ~0.1% COMPUTE)</text>
+        <rect x="20" y="124" width="150" height="42" rx="5" fill="#fff" stroke="#cfcac0"/>
+        <text x="95" y="142" text-anchor="middle" font-family="Inter,sans-serif" font-size="11.5" font-weight="600" fill="#181a1f">Sampled Receipt</text>
+        <text x="95" y="157" text-anchor="middle" font-family="Inter,sans-serif" font-size="10.5" fill="#565d68">Prompt + gen + eval_fp</text>
+        <line x1="170" y1="145" x2="196" y2="145" stroke="#565d68" stroke-width="1.4" marker-end="url(#arr)"/>
+
+        <rect x="200" y="124" width="172" height="42" rx="5" fill="#fff" stroke="#cfcac0"/>
+        <text x="286" y="142" text-anchor="middle" font-family="Inter,sans-serif" font-size="11.5" font-weight="600" fill="#181a1f">Auditor GPU Replay</text>
+        <text x="286" y="157" text-anchor="middle" font-family="Inter,sans-serif" font-size="10.5" fill="#565d68">1 parallel prefill pass</text>
+        <line x1="372" y1="145" x2="398" y2="145" stroke="#565d68" stroke-width="1.4" marker-end="url(#arr)"/>
+
+        <rect x="402" y="124" width="152" height="42" rx="5" fill="#fff" stroke="#cfcac0"/>
+        <text x="478" y="142" text-anchor="middle" font-family="Inter,sans-serif" font-size="11.5" font-weight="600" fill="#181a1f">0-Bit Exact Compare</text>
+        <text x="478" y="157" text-anchor="middle" font-family="Inter,sans-serif" font-size="10.5" fill="#565d68">Tokens &amp; eval_fp</text>
+        <line x1="554" y1="145" x2="580" y2="145" stroke="#565d68" stroke-width="1.4" marker-end="url(#arr)"/>
+
+        <rect x="584" y="124" width="156" height="42" rx="5" fill="#fef3c7" stroke="#92400e"/>
+        <text x="662" y="142" text-anchor="middle" font-family="Inter,sans-serif" font-size="11.5" font-weight="600" fill="#92400e">Pass or Flag Cheat</text>
+        <text x="662" y="157" text-anchor="middle" font-family="Inter,sans-serif" font-size="10.5" fill="#181a1f">Mismatch &rarr; Tier 3</text>
+
+        <!-- Tier 3 -->
+        <rect x="8" y="188" width="744" height="82" rx="7" fill="#fef2f2" stroke="#e7bcbc"/>
+        <text x="20" y="205" font-family="Inter,sans-serif" font-size="11" font-weight="700" fill="#b42318">TIER 3 &middot; PUBLIC FRAUD PROOF (DISPUTED CHEATS ONLY &middot; 0 B WEIGHTS &middot; &lt;1 s VERIFY)</text>
+        <rect x="20" y="214" width="144" height="44" rx="5" fill="#fff" stroke="#cfcac0"/>
+        <text x="92" y="232" text-anchor="middle" font-family="Inter,sans-serif" font-size="11.5" font-weight="600" fill="#181a1f">Disputed Receipt</text>
+        <text x="92" y="247" text-anchor="middle" font-family="Inter,sans-serif" font-size="10.5" fill="#565d68">Provider Ed25519 sig</text>
+        <line x1="164" y1="236" x2="190" y2="236" stroke="#565d68" stroke-width="1.4" marker-end="url(#arr)"/>
+
+        <rect x="194" y="214" width="190" height="44" rx="5" fill="#fff" stroke="#cfcac0"/>
+        <text x="289" y="232" text-anchor="middle" font-family="Inter,sans-serif" font-size="11.5" font-weight="600" fill="#181a1f">Challenger TS03 Prover</text>
+        <text x="289" y="247" text-anchor="middle" font-family="Inter,sans-serif" font-size="10.5" fill="#565d68">5&ndash;8 MiB proof (or 1-layer bisect)</text>
+        <line x1="384" y1="236" x2="410" y2="236" stroke="#565d68" stroke-width="1.4" marker-end="url(#arr)"/>
+
+        <rect x="414" y="214" width="156" height="44" rx="5" fill="#fff" stroke="#cfcac0"/>
+        <text x="492" y="232" text-anchor="middle" font-family="Inter,sans-serif" font-size="11.5" font-weight="600" fill="#181a1f">Any Browser / CLI</text>
+        <text x="492" y="247" text-anchor="middle" font-family="Inter,sans-serif" font-size="10.5" fill="#565d68">Rust WASM vs. 32 B digest</text>
+        <line x1="570" y1="236" x2="596" y2="236" stroke="#565d68" stroke-width="1.4" marker-end="url(#arr)"/>
+
+        <rect x="600" y="214" width="140" height="44" rx="5" fill="#fee2e2" stroke="#b42318"/>
+        <text x="670" y="232" text-anchor="middle" font-family="Inter,sans-serif" font-size="11.5" font-weight="600" fill="#b42318">Convicted &amp; Slashed</text>
+        <text x="670" y="247" text-anchor="middle" font-family="Inter,sans-serif" font-size="10.5" fill="#181a1f">Bond pays proving cost</text>
+      </svg>
+      <figcaption><strong>Figure 1.</strong> Three-tier verifiable serving blueprint for inference routers. Normal serving adds 256 bytes and &lt;1 ms; random replay checks 1% of traffic for ~0.1% compute; full zero-weight <code>TS03</code> proofs run only to settle contested fraud publicly.</figcaption>
+    </figure>
+
+    <p>
+      Extrapolating from our 1&times; L4 <code>SmolLM2-135M</code> run (where Python packing and L4 disk spill dominate) to a native multi-GPU CUDA prover on 8&times; H100s yields $\approx$2&ndash;4 min proving (~$1&ndash;$2 GPU cost, 5&ndash;8 MiB proof, &lt;1 s verify) for <code>Qwen2.5-7B</code> ($S=64$). For 32B&ndash;70B models, interactive layer bisection ($\lceil\log_2 L\rceil = 6$ rounds of 32-byte layer-output hashes) isolates the first divergent layer $L^*$ and restricts <code>TS03</code> proving to that single layer ($1/64$th the cost). Four production upgrades bridge <code>v0.3.0</code> to 7B&ndash;70B router deployment: (1) block-32 <code>MXINT8</code> <a class="cite" href="#ref-22">[22]</a> + exact <code>int64</code> superaccumulation (&lt;0.1% perplexity loss, zero calibration); (2) exact-integer continuous-batched <code>PagedAttention</code> and deterministic tree <code>AllReduce</code> inside <code>vLLM</code>; (3) canonical chat-template tokenization + deterministic PRNG sampling for $T>0$ audits; and (4) a native multi-GPU CUDA prover over $\mathbb{F}_{p^3}$ ($2^{183}$) for &gt;128-bit fold soundness at $N \ge 2^{34}$.
+    </p>
+
+    <h3 class="subsec">5.2 Progress and Hard Boundaries for AI 2027 Inference-Only Governance</h3>
     <div class="env warn">
-      <div class="env-head">Explicit Limitations</div>
-      <ul style="margin:0;padding-left:20px;">
-        <li><strong>TokenScope-engine providers only:</strong> Bit-exact replay auditing applies only to providers running TokenScope's integer engine; stock <code>BF16</code> vLLM/SGLang providers are non-associative across batch sizes.</li>
-        <li><strong>Unaudited turns &amp; privacy:</strong> Unaudited turns pass unless caught statistically, and replay reveals prompts and completions to the auditor (no prompt/output privacy). The built-in <code>POST /v1/audit/replay</code> route in <code>server.py</code> is a local self-test/debug endpoint.</li>
-        <li><strong>Output-invisible edits:</strong> Token-only replay catches any tamper that flips at least one sampled token or violates EOS/length rules. Microscopic edits that alter logits without flipping any sampled token on audited turns (e.g., our single-LSB <code>L17</code> edit) require cryptographic weight proofs (<code>TS02</code>) or logit-hash commitments.</li>
-        <li><strong>Hardware metering boundary:</strong> Certifying returned tokens came from exact public weights does not bound separate jobs executed on spare GPUs or idle cycles <a class="cite" href="#ref-17">[17]</a>, <a class="cite" href="#ref-18">[18]</a>.</li>
-        <li><strong>TS02 small-model scope:</strong> <code>TS02</code> currently runs on a 2-layer synthetic Transformer ($D=16, D_{\mathrm{ffn}}=32, H=2, H_{\mathrm{kv}}=1, V=32, S=4$) with power-of-two $S \in [2, 1024]$ and unclamped LUT-domain traces. Because the <code>TS02B</code> bundle ships all public weights, verifier cost is linear in parameter count; pre-committed weight PCS and GPU-accelerated 7B proving remain future work.</li>
+      <div class="env-head">What Software Proofs Solve vs. Where Physical Hardware Metering Remains Mandatory</div>
+      <ul style="margin-bottom:0;">
+        <li><strong>Directly advanced by <code>TS03</code> + <code>TS03R</code>:</strong> Proving that specific served completions came from an exact, frozen checkpoint $D(M)$ with 0 downloaded weights and 256-byte live receipts, catching even a 1-bit fine-tuning update.</li>
+        <li><strong>Bridge to minimal hardware meters:</strong> Tamper-evident chip enclosures can stay simple by attesting only to total physical chip energy/FLOPs, while external zero-weight verifiers account for approved inference FLOPs ($2NS$ per verified turn). A large gap between metered energy and verified approved inference FLOPs flags covert compute.</li>
+        <li><strong>Hard boundaries unsolved by pure software:</strong> (a) Pure software proofs cannot detect covert training run on idle cycles or parallel unmonitored GPUs without hardware utilization metering <a class="cite" href="#ref-17">[17]</a><a class="cite" href="#ref-18">[18]</a>; (b) RL rollouts and synthetic reasoning-trace generation execute forward passes identical to benign inference, so forward-pass proofs alone cannot distinguish customer inference from RL rollout generation; and (c) full-datacenter cryptographic FLOP accounting without replay auditors requires 100&times;&ndash;1,000&times; faster batched proving.</li>
       </ul>
     </div>
 
-    <h2 class="sec" id="sec-engine">3. Associative Exact-INT8 Engine (<code>TS02</code>)</h2>
-    <h3 class="subsec">3.1 Fixed-Point Linear Layer, Canonical CPU-<code>f64</code> Quantization, and SmoothQuant</h3>
-    <p>
-      All residual activations reside in signed <code>Q14</code> <code>int32</code> ($Q_{\mathrm{scale}} = 2^{14} = 16{,}384$). For activation matrix $X \in \mathbb{Z}^{M \times K}$, offline per-channel quantized weights $W \in [-127, 127]^{N \times K}$, public <code>Q22</code> multiplier $m_W \in \mathbb{Z}_{>0}^{N}$, and optional <code>Q14</code> bias $b \in \mathbb{Z}^N$:
-    </p>
-    <div class="eq-block">
-      $$s_X[i] = \max\!\left(1,\, \left\lfloor\frac{\max_k |X[i,k]| + 126}{127}\right\rfloor\right)$$
-    </div>
-    <div class="eq-block">
-      $$\hat{X}[i,k] = \mathrm{clamp}\!\left(\mathrm{trunc\_div}\!\left(X[i,k] \pm \lfloor s_X[i]/2 \rfloor,\, s_X[i]\right), -127, 127\right)$$
-    </div>
-    <div class="eq-block">
-      $$A[i,j] = \sum_{k=0}^{K-1} \mathrm{int32}(\hat{X}[i,k]) \cdot \mathrm{int32}(W[j,k])$$
-    </div>
-    <div class="eq-block">
-      $$Y[i,j] = \mathrm{int32}\!\left(\left(\mathrm{int64}(A[i,j]) \cdot s_X[i] \cdot m_W[j] + 2^{21}\right) \gg 22\right) + b[j].$$
-    </div>
-    <p>
-      For all transformer widths $K \le 131{,}072$, $K \cdot 127^2 \le 2.114 \times 10^9 < 2^{31}-1$, so $A[i,j]$ never overflows <code>int32</code> and is strictly associative across batch sizes, kernel tiling, and GPU architectures. Executing <code>quantize_weight_per_channel</code> in canonical CPU IEEE-754 <code>float64</code> eliminates CUDA <code>float32</code> reciprocal rounding differences (~0.005% of half-integer weight ties), giving 0 weight differences across CPU, NVIDIA L4 (<code>SM 8.9</code>), NVIDIA T4 (<code>SM 7.5</code>), and <code>vLLM</code>. Offline SmoothQuant <a class="cite" href="#ref-13">[13]</a> (exposed via <code>tokenscope-verify-gpu --smoothquant</code>) migrates activation outliers into adjacent weights prior to quantization with zero runtime cost.
-    </p>
+    <h2 class="sec" id="sec-eval">6. Empirical Results, Red-Team, and Independent Audits</h2>
 
-    <h3 class="subsec">3.2 14-Bit Flash-Style $O(S)$ Integer Attention, Fused CUDA Graphs &amp; Decimal LUTs</h3>
-    <p>
-      To remove both 7-bit softmax underflow and $O(S^2)$ HBM allocation, <code>fused_exact_flash_attn</code> (and 4-query tiled <code>fused_exact_flash_attn_q4</code>) streams causal keys and values in $O(1)$ shared memory per query using full 14-bit <code>exp_q14</code> weights ($0\dots16{,}384$) and exact round-half-away-from-zero integer division. Nine fused NVRTC/CuPy <code>__global__</code> kernels in <code>tokenscope/cuda_exact_ops.py</code> (<code>fused_rmsnorm_quant_i8</code>, <code>fused_quant_act_i8</code>, <code>fused_dp4a_vec4_linear_q14</code>, <code>fused_q22_bias_epilogue</code>, <code>fused_qkv_rope_kvcache</code>, <code>fused_exact_flash_attn</code>, <code>fused_exact_flash_attn_q4</code>, <code>fused_swiglu_quant_i8</code>, <code>embed_lookup_q14</code>) match pure-integer CPU reference <code>cpu_reference.py</code> to 0 bits on both prefill and decode (<code>vectors/v02_redteam_and_parity_l4.json</code>) and are captured inside reusable per-batch CUDA Graphs (preserving KV slot 0 around warmup and syncing across streams). All four 65,536-entry LUTs and RoPE tables are generated in 40-digit Python <code>Decimal</code> (zero <code>libm</code> dependency), packaged in <code>canonical_luts_ts02.zlib</code> (188.8&nbsp;KB), and verified against pinned SHA-256 digests in both Python and Rust (Table&nbsp;1).
-    </p>
     <div class="tbl-wrap">
       <table class="acad">
-        <caption><strong>Table 1.</strong> Canonical 40-digit <code>Decimal</code> 65,536-entry lookup tables verified against pinned SHA-256 in Python and Rust ($u \in [0, 65535]$).</caption>
-        <thead><tr><th>Table</th><th>Exact Formula</th><th>Pinned SHA-256 Digest (LE <code>int32</code>)</th></tr></thead>
+        <caption><strong>Table 2.</strong> Ground-truth <code>TS03</code> zero-weight proof benchmarks (0 bytes bundled weights, fixed $t=128$ rate-$1/8$ BaseFold queries, archived in <code>vectors/honest_smollm2_30l.ts03b</code>, <code>honest_smollm2_4l.ts03b</code>, <code>honest_2layer_ts03.ts03b</code>).</caption>
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th class="num">Params</th>
+            <th class="num">Claims (Wit + Wgt)</th>
+            <th class="num">Weight Commit</th>
+            <th class="num">Prove Time</th>
+            <th class="num">Proof Size</th>
+            <th class="num">Rust CLI</th>
+            <th class="num">Browser WASM</th>
+          </tr>
+        </thead>
         <tbody>
-          <tr><td class="mono">inv_rms_q14</td><td>$\mathrm{clamp}(\mathrm{rint}(16384 / \sqrt{\max(u, 1) / 16384}),\, 1,\, 2^{20}-1)$</td><td class="mono">7e0edc9b787f5c95...785f1c44</td></tr>
-          <tr><td class="mono">silu_q9</td><td>$\mathrm{rint}(512 x / (1 + e^{-\mathrm{clamp}(x, -40, 40)})),\; x = (u - 32768)/512$</td><td class="mono">a348deee58c8e70f...88463460</td></tr>
-          <tr><td class="mono">exp_q14</td><td>$\mathrm{clamp}(\mathrm{rint}(16384 \, e^{-u / 4096}),\, 0,\, 16384)$</td><td class="mono">9fbfa4dd3f99381e...f7f89475</td></tr>
-          <tr><td class="mono">id_u16</td><td>$u$</td><td class="mono">4a35a59aabf394ad...209532a7</td></tr>
+          <tr>
+            <td>2L Synthetic ($D=16, S=4$)</td>
+            <td class="num">13 K</td>
+            <td class="num">940 + 53</td>
+            <td class="num">0.07 s (CPU)</td>
+            <td class="num">27.6 s (CPU)</td>
+            <td class="num">361.9 KB</td>
+            <td class="num good">18.65 ms</td>
+            <td class="num">&mdash;</td>
+          </tr>
+          <tr>
+            <td>4L <code>SmolLM2-135M</code> ($S=16$)</td>
+            <td class="num">44.3 M</td>
+            <td class="num">5,010 + 99</td>
+            <td class="num">45.65 s (L4)</td>
+            <td class="num">50.59 s (L4)</td>
+            <td class="num">1.04 MiB</td>
+            <td class="num good">51.29 ms</td>
+            <td class="num good">79.3 ms</td>
+          </tr>
+          <tr>
+            <td><strong>30L <code>SmolLM2-135M</code> ($S=16$)</strong></td>
+            <td class="num"><strong>134.5 M</strong></td>
+            <td class="num"><strong>36,724 + 619</strong></td>
+            <td class="num"><strong>111.95 s (L4)</strong></td>
+            <td class="num"><strong>655.60 s (L4)</strong></td>
+            <td class="num"><strong>2.38 MiB</strong></td>
+            <td class="num good"><strong>194.93 ms</strong></td>
+            <td class="num good"><strong>297.7 ms</strong></td>
+          </tr>
         </tbody>
       </table>
     </div>
 
-    <h2 class="sec" id="sec-ts02">4. Composed <code>TS02</code> Reference Protocol</h2>
     <p>
-      While legacy <code>TS01</code> left sub-proofs uncomposed (rejected by default by <code>tokenscope-verify</code> and confirmed by <code>test_known_ts01_uncomposed_all_zero_forgery</code>), <code>TS02</code> (<code>tokenscope/ts02_*.py</code>, <code>crates/tokenscope-core/src/ts02.rs</code>) composes every algebraic constraint end-to-end on our small-model reference Transformer:
+      On full 30-layer <code>SmolLM2-135M-Instruct</code> (digest <code>8729e7b6316047e9...182ec926</code>, prompt <code>"The capital of France is"</code> &rarr; <code>" Paris.\n\nThe capital of France is Paris.\n"</code>), live headless Chromium verification of <a href="../ts03/"><code>/ts03/</code></a> confirms <code>ACCEPTED</code> in 297.7 ms warm (0 console errors), rejects all 4 tamper buttons (forged word, model swap, 1-bit BaseFold Merkle flip, trailing byte), verifies the honest 256-byte Ed25519 receipt in 0.40 ms against WASM's proven <code>eval_fp</code>, and convicts both the live 1-bit Layer-17 flip (<code>down_proj_w[0,351] ^= 1</code>, 344,051/786,432 logits shifted) and the secret <code>INT4</code> downgrade (<code>" the Latin Kingdom of France.\nsystem\n"</code>).
+    </p>
+
+    <h3 class="subsec">6.1 Gate 2 Active Red-Team and Gate 5 High-Effort Fable 5.2 Audit</h3>
+    <p>
+      An active red-team subagent (31 executable Python+Rust PoCs) and an independent high-effort Fable 5.2 audit inspected the entire <code>TS03</code> + <code>TS03R</code> codebase. Both reported <strong>zero breaks</strong> in BaseFold folding/Merkle openings, GKR-LogUp trees, virtual <code>_c</code> bounds, general GQA, clamping gadgets, or Fiat&ndash;Shamir binding, and caught real integration bugs that were fixed and regression-tested before regenerating the 30-layer bundle:
     </p>
     <ul>
-      <li><strong>Quadratic extension field $\mathbb{F}_{p^2}$ &amp; Radix-2 NTT:</strong> Because $p = 2^{61}-1 \equiv 3 \pmod 4$, $\mathbb{F}_{p^2} = \mathbb{F}_p[u]/(u^2+1)$ has field size $|\mathbb{F}_{p^2}| \approx 2^{122}$ and multiplicative order $2^{62}(2^{60}-1)$, enabling exact Radix-2 NTT up to $2^{62}$. Non-canonical elements ($\ge p$) are rejected everywhere in Python and Rust.</li>
-      <li><strong>Transparent Reed&ndash;Solomon Ligero SHA-256 Merkle PCS <a class="cite" href="#ref-8">[8]</a>, <a class="cite" href="#ref-9">[9]</a>:</strong> Encodes witness arenas via a Ligero-style <a class="cite" href="#ref-8">[8]</a> rate-$\rho = 1/8$ Reed&ndash;Solomon NTT (<code>RS_BLOWUP = 8</code>), reduces all $K$ multilinear claims to one evaluation via degree-2 Sumcheck <a class="cite" href="#ref-1">[1]</a>, <a class="cite" href="#ref-5">[5]</a>, validates $m \cdot n = \text{expected\_arena\_total}$ and <code>w_prox</code>/<code>w_eval</code> lengths before allocation, enforces Merkle path depth, and checks proximity and evaluation across a fixed protocol constant of <strong>$t = 128$ Fiat&ndash;Shamir <a class="cite" href="#ref-3">[3]</a> queried columns</strong> (absorbed into the transcript). Under the BCIKS20 <a class="cite" href="#ref-9">[9]</a> unique-decoding proximity-gap bound ($\delta = (1-\rho)/2 = 7/16$), acceptance per query is at most $9/16$, giving $-128 \log_2(9/16) = 106.25$ <strong>provable bits ($\ge 106$ bits)</strong>; under the BCIKS20 Johnson bound ($\delta_J = 1-\sqrt{\rho} \approx 0.646$), the query error is $2^{-192}$ and soundness is field-limited ($\approx 122$ bits minus $\log_2$ of degree and rounds).</li>
-      <li><strong>Sound 2-Phase LogUp-PIOP <a class="cite" href="#ref-6">[6]</a>, <a class="cite" href="#ref-7">[7]</a>:</strong> Commits witness pools and multiplicities in <code>root_main</code> before squeezing $(\alpha, \beta)$, commits inverses in <code>root_inv</code> (rejecting zero denominators explicitly), and enforces $H_w \cdot \mathrm{denom} - 1 = 0$ and $H_t \cdot \mathrm{denom}_t - M = 0$ zerochecks.</li>
-      <li><strong>Adversarial Hardening:</strong> Internal red-teaming and independent audit passes caught and sealed 8 concrete soundness and DoS vectors across Python and Rust: 2-limb range bounds on <code>h_q12</code> ($[-2^{23}, 2^{23})$), <code>normed</code> ($[-2^{30}, 2^{30})$), attention <code>t1</code> ($[-2^{30}, 2^{30})$), and attention <code>score</code>/<code>max_s</code> ($[-2^{30}, 2^{30})$); boolean sign bits enforcing unique round-half-away-from-zero tie-breaking and $|H| \le 127 \cdot \mathrm{step}$; strict autoregression <code>seq_tokens[prompt_len + i] == gen_tokens[i]</code>; power-of-two $S \in [2, 1024]$ enforcement; zero-allocation $O(\log H + \log S)$ closed-form causal mask MLE; checked <code>wasm32</code> arithmetic; and pinned expected <code>model_digest</code> verification.</li>
+      <li><strong>Unconditional autoregressive token binding (Critical):</strong> Enforced $S = \mathrm{prompt\_len} + S_g - 1$ and $\mathrm{seq\_tokens}[\mathrm{prompt\_len}+i] = \mathrm{gen\_tokens}[i]$ unconditionally in Rust and Python, closing teacher-forcing desync and trailing-token injection, and rejected unused upper <code>bias_mask</code> bits.</li>
+      <li><strong>Embedded <code>eval_fp</code> &amp; real adjudicator verification (Critical):</strong> Embedded <code>lm_head:y_q14</code>$(r_{\mathrm{fp}}) = \mathrm{eval\_fp}$ inside <code>TS03</code>, implemented <code>deserialize_ts03_bundle</code>, and rewrote <code>verify_fraud_proof_against_receipt</code> to execute the real verifier with pinned digest/pubkey, equal-length checks, and stochastic-seed guards.</li>
+      <li><strong>Mandatory digest pinning, checked layout math, and strict Ed25519 (High/Medium):</strong> Required explicit digest pinning by default across Rust CLI, Rust WASM, and Python; converted all Rust layout arithmetic to checked <code>usize</code>; rejected small-order Ed25519 keys/nonces, mod-$2^{64}$ malleability, and unauthenticated JSON metadata; hardcoded the 30-layer digest inside <code>webgpu/ts03.html</code>; and aligned all security bounds with BCIKS20 fold-phase error.</li>
     </ul>
-
-    <figure>
-      <svg viewBox="0 0 760 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="TokenScope v0.2.0 Speed and Verification Comparison on NVIDIA L4">
-        <rect x="0" y="0" width="760" height="220" fill="#ffffff"/>
-        <text x="20" y="25" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#181a1f">Qwen2.5-7B-Instruct (NVIDIA L4): v0.2.0 Offline Batched Exact-INT8 &amp; Replay vs. Eager PyTorch BF16</text>
-
-        <text x="20" y="64" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#186b45">v0.2.0 Replay Audit (S=64)</text>
-        <rect x="235" y="48" width="44" height="22" rx="3" fill="#186b45"/>
-        <text x="288" y="63" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="#186b45">42.9 ms auditor (S=1024: 558.7 ms) &middot; 0% provider proving cost</text>
-
-        <text x="20" y="106" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#0b726b">v0.2.0 Exact-INT8 Decode</text>
-        <rect x="235" y="90" width="340" height="22" rx="3" fill="#0b726b"/>
-        <text x="245" y="105" font-family="JetBrains Mono, monospace" font-size="11" fill="#ffffff">31.6 (B=1) &middot; 209.5 (B=8) &middot; 340.5 tok/s (B=16)</text>
-        <text x="584" y="105" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="#0b726b">0-bit invariant</text>
-
-        <text x="20" y="148" font-family="Inter, sans-serif" font-size="12" fill="#565d68">Eager PyTorch BF16 (Ref)</text>
-        <rect x="235" y="132" width="127" height="22" rx="3" fill="#94a3b8"/>
-        <text x="370" y="147" font-family="JetBrains Mono, monospace" font-size="11" fill="#565d68">17.1 tok/s (B=1) &middot; 127.1 tok/s (B=8) &middot; 11/640 greedy flips</text>
-
-        <rect x="20" y="174" width="720" height="32" rx="6" fill="#f4faf9" stroke="#b7dfd8"/>
-        <text x="34" y="194" font-family="Inter, sans-serif" font-size="11.5" fill="#0b726b"><tspan font-weight="600">Systems Takeaway:</tspan> Exact-INT8 beats eager PyTorch BF16 (1.85&times; B=1, 1.65&times; B=8) with 0.04%&ndash;0.46% auditor GPU cost at r=1%, S=64.</text>
-      </svg>
-      <figcaption><strong>Figure 1.</strong> NVIDIA L4 comparison of <code>v0.2.0</code> offline batched CUDA-Graph exact-<code>INT8</code> serving and single-pass replay against eager PyTorch <code>BF16</code> on <code>Qwen2.5-7B-Instruct</code> (<code>vectors/wave1_l4_results.json</code>, <code>vectors/benchmarks_l4.json</code>).</figcaption>
-    </figure>
-
-    <h2 class="sec" id="sec-eval">5. Empirical Evaluation</h2>
     <p>
-      All GPU and CPU results are archived in <code>vectors/wave1_l4_results.json</code>, <code>vectors/wave1_7b_quality.json</code>, <code>vectors/wave2_vllm_l4.json</code>, <code>vectors/cross_gpu_parity.json</code>, <code>vectors/v02_redteam_and_parity_l4.json</code>, <code>vectors/ts02_reference_meta.json</code>, and <code>vectors/benchmarks_l4.json</code>.
-    </p>
-
-    <h3 class="subsec">5.1 Full-Corpus Quality: WikiText-2 (297,984 Tokens) and MMLU (500 Qs)</h3>
-    <div class="tbl-wrap">
-      <table class="acad">
-        <caption><strong>Table 2.</strong> Full <code>Salesforce/wikitext-2-raw-v1</code> test perplexity (297,984 tokens, 291 windows), 500-question MMLU, and KV-cache vs. prefill parity on NVIDIA L4.</caption>
-        <thead><tr><th>Model &amp; Config (Digest)</th><th class="num">Full WT-2 (<code>BF16</code> / <code>INT8+SQ</code>)</th><th class="num">MMLU 500 (<code>BF16</code> / <code>INT8</code>)</th><th class="num">KV vs. Prefill</th></tr></thead>
-        <tbody>
-          <tr><td><code>Qwen2.5-1.5B</code> SQ (<code>04999f20</code>)</td><td class="num">10.707 / <strong>11.057</strong> (+3.26%)</td><td class="num">&mdash;</td><td class="num good">0 bits (BF16: 6 flips)</td></tr>
-          <tr><td><code>Qwen2.5-7B</code> SQ (<code>a614453a</code>)</td><td class="num">8.319 / <strong>8.623</strong> (+3.65%)</td><td class="num">&mdash;</td><td class="num good">0 bits (BF16: 11 flips)</td></tr>
-          <tr><td><code>Qwen2.5-7B</code> <code>sq_a0.70_novo</code></td><td class="num">8.319 / <strong>8.637</strong> (+3.82%)</td><td class="num">360/500 (72.0%) / <strong>351/500 (70.2%)</strong></td><td class="num good">0 bits</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <h3 class="subsec">5.2 Decode Throughput, Long-Context Replay ($S=64\dots8{,}192$), Live <code>vLLM</code> &amp; Cross-GPU Parity</h3>
-    <div class="tbl-wrap">
-      <table class="acad">
-        <caption><strong>Table 3.</strong> NVIDIA L4 offline batched exact-<code>INT8</code> decode throughput (64 tok, 3-run medians, <code>wave1_l4_results.json</code>) vs. eager PyTorch <code>BF16</code> (1.5B: 64 tok in <code>v02_redteam_and_parity_l4.json</code>; 7B: 32 tok in <code>benchmarks_l4.json</code>), and replay scaling across $S=64\dots8{,}192$.</caption>
-        <thead><tr><th>Model (Digest)</th><th class="num"><code>INT8</code> $B=1$</th><th class="num">$B=8$</th><th class="num">$B=16$ / $32$</th><th class="num">Eager <code>BF16</code> $B=1$ / $8$</th><th class="num">Replay $S=64$</th><th class="num">$S=1024$</th><th class="num">$S=8192$</th></tr></thead>
-        <tbody>
-          <tr><td><code>1.5B</code> (<code>04999f20</code>)</td><td class="num good">114.0 tok/s</td><td class="num good">714.7</td><td class="num good">1,112.2 / 1,777.0</td><td class="num">30.0 / 234.2</td><td class="num good">17.7 ms</td><td class="num">231.3 ms</td><td class="num">9,253.6 ms</td></tr>
-          <tr><td><code>7B</code> (<code>a614453a</code>)</td><td class="num good">31.6 tok/s</td><td class="num good">209.5</td><td class="num good">340.5 / &mdash;</td><td class="num">17.1 / 127.1</td><td class="num good">42.9 ms</td><td class="num">558.7 ms</td><td class="num">22,031.9 ms</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <p>
-      <strong>Cross-GPU Parity &amp; Live <code>vLLM 0.35.0</code>:</strong> Generating a 52-token transcript of <code>Qwen2.5-1.5B-Instruct</code> (raw weights, digest <code>56f95d1e6d815df9...</code>) on NVIDIA L4 (Ada Lovelace, <code>SM 8.9</code>) and independently replaying on NVIDIA Tesla T4 (Turing, <code>SM 7.5</code>) matched <code>model_digest</code>, all 7,900,672 <code>int32</code> logits (<code>logits_sha256 = 2042ed98e358b4ad...</code>), and <code>B=1</code>/<code>B=8</code> CUDA-Graph decode to 0 bits. Inside live <code>vLLM 0.35.0</code> <a class="cite" href="#ref-14">[14]</a>, out-of-tree <code>TokenScopeVllmQwen2ForCausalLM</code> (<code>max_num_seqs=1</code>, <code>enforce_eager=True</code>, <code>dtype="float32"</code>, <code>generation_config="vllm"</code>, greedy <code>temperature=0.0</code>, raw weights) served at 103.89&nbsp;tok/s output (0.62&nbsp;s total across two 32-token prompts) and matched standalone replay on 64/64 generated tokens (33.45&ndash;34.25&nbsp;ms replay).
-    </p>
-
-    <h3 class="subsec">5.3 Multi-Prompt <code>v0.2.0</code> Red-Team Suite and Composed Rust/WASM <code>TS02</code> Verifier</h3>
-    <div class="tbl-wrap">
-      <table class="acad">
-        <caption><strong>Table 4.</strong> Multi-prompt <code>v0.2.0</code> replay red-team suite across 3 diverse prompts on NVIDIA L4 (<code>v02_redteam_and_parity_l4.json</code>, <code>refresh_stacked_weights()</code> enabled) plus 2 live 7B <code>server.py</code> EOS/truncation attacks (<code>wave1_7b_quality.json</code>).</caption>
-        <thead><tr><th>Attack</th><th>Modification</th><th>Deterministic Replay Verdict</th></tr></thead>
-        <tbody>
-          <tr><td>1. Silent <code>INT4</code></td><td>L5 <code>gate_proj</code> 4-bit steps</td><td class="mono good">3/3 caught (pos 0, 0, 0; gaps 7164 / 15622 / 6359)</td></tr>
-          <tr><td>2. Real model swap</td><td>Served real <code>Qwen2.5-0.5B-Instruct</code></td><td class="mono good">3/3 caught (pos 7, 0, 4; gaps 6412 / 35821 / 13145)</td></tr>
-          <tr><td>3. Real 1-step SGD LoRA</td><td>Rank-8 L10 backprop update</td><td class="mono good">3/3 caught (pos 0, 0, 7; gaps 7164 / 10287 / 297)</td></tr>
-          <tr><td>4. Deep 1-bit tamper</td><td><code>L17 down_proj[0,0] += 1</code> (1 wt / 1.54B)</td><td class="mono warn">0/3 token flips (output-invisible; max ldiff 40700 on P0)</td></tr>
-          <tr><td>5. Bias tamper</td><td><code>L5 q_proj_b += 1000</code></td><td class="mono good">3/3 caught (pos 10, 7, 0; gaps 14829 / 10015 / 16640)</td></tr>
-          <tr><td>6. <code>RMSNorm</code> tamper</td><td><code>final_ln_gamma.zero_()</code></td><td class="mono good">3/3 caught (pos 0, 0, 0; gaps 167913 / 232080 / 195643)</td></tr>
-          <tr><td>7. Last-token forgery</td><td>Honest weights, edit final token (pos 31)</td><td class="mono good">3/3 caught (pos 31, 31, 31)</td></tr>
-          <tr><td>8. Seeded $T=0.7, \mathrm{top\_p}=0.9$</td><td>Honest weights, edit final sampled token (pos 23)</td><td class="mono good">3/3 caught (pos 23, 23, 23)</td></tr>
-          <tr><td>9. Live 7B early truncation</td><td><code>server.py</code> drops second half before EOS/max_tokens</td><td class="mono good">CAUGHT: early_truncation (16 &lt; 32)</td></tr>
-          <tr><td>10. Live 7B stop-header spoof</td><td><code>server.py</code> alters final EOS token while claiming <code>stop</code></td><td class="mono good">CAUGHT: claimed_stop_without_eos</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <p>
-      In Rust, <code>crates/tokenscope-core</code> builds with zero external crates, zero <code>unsafe</code> in the verifier core (2 raw-pointer FFI <code>unsafe</code> blocks in <code>wasm.rs</code>), and zero warnings, passing <strong>7/7</strong> release tests (honest acceptance, digest pinning, 7 bundle-tamper tests, and 200-case fuzzing). On the 2-layer synthetic reference Transformer ($D=16, D_{\mathrm{ffn}}=32, H=2, H_{\mathrm{kv}}=1, V=32, S=4$; <code>honest_2layer_ts02.ts02b</code>, 1,269.1&nbsp;KB = 12.9&nbsp;KB public weights + 1,256.2&nbsp;KB proof payload; 1,043 + 12 claims; $t=128$ queries; 33.9&nbsp;s Python CPU prover), native Rust verifies in <strong>21.7&nbsp;ms</strong> and compiled WebAssembly (<code>tokenscope_core.wasm</code>, 243.1&nbsp;KB) verifies in <strong>33.6&nbsp;ms</strong>, rejecting 20/20 Python adversarial attacks (plus non-pow2 $S=5$) and 4/4 interactive browser tamper attacks alongside Panel&nbsp;1's live WebGPU <code>SmolLM2-135M</code> Freivalds <a class="cite" href="#ref-4">[4]</a> check.
-    </p>
-
-    <h2 class="sec" id="sec-related">6. Related Work and Remaining Frontiers</h2>
-    <p>
-      Interactive proofs build on Sumcheck <a class="cite" href="#ref-1">[1]</a>, GKR <a class="cite" href="#ref-2">[2]</a>, Thaler <a class="cite" href="#ref-5">[5]</a>, Ligero <a class="cite" href="#ref-8">[8]</a>, Reed&ndash;Solomon proximity gaps <a class="cite" href="#ref-9">[9]</a>, and Hab&ouml;ck's LogUp <a class="cite" href="#ref-6">[6]</a>, <a class="cite" href="#ref-7">[7]</a>. In verifiable ML, zkLLM <a class="cite" href="#ref-10">[10]</a> and DeepProve <a class="cite" href="#ref-11">[11]</a> prove private-weight inference via polynomial commitments, while TOPLOC <a class="cite" href="#ref-12">[12]</a> hashes activations on unmodified <code>BF16</code> engines. SmoothQuant <a class="cite" href="#ref-13">[13]</a> motivates channel balancing for <code>W8A8</code> serving, and vLLM <a class="cite" href="#ref-14">[14]</a> provides serving infrastructure. Remaining frontiers include multi-sequence continuous batching with integer PagedAttention inside vLLM, pre-committed weight PCS and GPU-accelerated <code>TS02</code> proving at 7B scale, and hardware compute metering for off-ledger workload governance.
+      After remediation, <code>cargo test --release</code> passes <strong>10/10</strong> tests (including full 30-layer <code>SmolLM2-135M</code> verification and 128-case parser fuzzing), <code>test_ts03_suite.py</code> passes <strong>3/3</strong> honest regimes, <strong>29/29</strong> dual Python+Rust attacks, <strong>3/3</strong> binary attacks, and all <code>TS03R</code> hardening checks, and <code>test_cpu_suite.py</code> confirms zero <code>TS02</code> regressions.
     </p>
 
     <h2 class="sec" id="sec-conclusion">7. Conclusion</h2>
     <p>
-      Associative exact-<code>INT8</code> execution with fused CUDA Graphs, 14-bit Flash integer attention, canonical CPU-<code>f64</code> quantization, and offline SmoothQuant makes verifiable LLM serving faster than eager PyTorch <code>BF16</code> and 0-bit deterministic across batch sizes, CPU reference, single-sequence <code>vLLM 0.35.0</code>, and distinct NVIDIA GPU microarchitectures (Ada L4 <code>SM 8.9</code> == Turing T4 <code>SM 7.5</code>). For open-weight production inference, single-pass deterministic replay delivers zero-soundness-error token auditing with 0% provider proving work, while our composed <code>TS02</code> Rust/WASM verifier provides an inspectable, adversarially hardened small-model cryptographic reference implementation.
+      TokenScope <code>v0.3.0</code> demonstrates practical zero-weight cryptographic verification on a real 30-layer, 134.5M-parameter English LLM: a 2.38 MiB proof carrying 0 bytes of model weights verifies in 195 ms natively and 298 ms inside a browser tab against one pinned 32-byte digest. Pairing <code>TS03</code> with 256-byte Ed25519 <code>TS03R</code> receipts and 0-bit deterministic replay establishes a concrete three-tier blueprint for verifiable open-weight serving on inference routers and a clean software building block for hardware-metered AI compute governance.
     </p>
 
     <h2 class="sec" id="sec-refs">References</h2>
     <ol class="refs">
-      <li id="ref-1">Carsten Lund, Lance Fortnow, Howard Karloff, and Noam Nisan. <em>Algebraic Methods for Interactive Proof Systems.</em> Journal of the ACM, 39(4):859&ndash;868, 1992. <a href="https://doi.org/10.1145/146585.146605">doi:10.1145/146585.146605</a></li>
-      <li id="ref-2">Shafi Goldwasser, Yael Tauman Kalai, and Guy N. Rothblum. <em>Delegating Computation: Interactive Proofs for Muggles.</em> Journal of the ACM, 62(4):27:1&ndash;27:64, 2015 (preliminary version STOC 2008). <a href="https://doi.org/10.1145/2699436">doi:10.1145/2699436</a></li>
-      <li id="ref-3">Amos Fiat and Adi Shamir. <em>How to Prove Yourself: Practical Solutions to Identification and Signature Problems.</em> CRYPTO '86, LNCS 263, pp. 186&ndash;194, Springer, 1986. <a href="https://doi.org/10.1007/3-540-47721-7_12">doi:10.1007/3-540-47721-7_12</a></li>
-      <li id="ref-4">R&#363;si&#326;&#353; Freivalds. <em>Fast Probabilistic Algorithms.</em> MFCS '79, LNCS 74, pp. 57&ndash;69, Springer, 1979. <a href="https://doi.org/10.1007/3-540-09526-8_5">doi:10.1007/3-540-09526-8_5</a></li>
+      <li id="ref-1">Carsten Lund, Lance Fortnow, Howard Karloff, and Noam Nisan. <em>Algebraic Methods for Interactive Proof Systems.</em> JACM, 39(4):859&ndash;868, 1992. <a href="https://doi.org/10.1145/146585.146605">doi:10.1145/146585.146605</a></li>
+      <li id="ref-2">Shafi Goldwasser, Yael Tauman Kalai, and Guy N. Rothblum. <em>Delegating Computation: Interactive Proofs for Muggles.</em> JACM, 62(4), 2015. <a href="https://doi.org/10.1145/2699436">doi:10.1145/2699436</a></li>
+      <li id="ref-3">Amos Fiat and Adi Shamir. <em>How to Prove Yourself: Practical Solutions to Identification and Signature Problems.</em> CRYPTO '86, Springer, 1986. <a href="https://doi.org/10.1007/3-540-47721-7_12">doi:10.1007/3-540-47721-7_12</a></li>
+      <li id="ref-4">R&#363;si&#326;&#353; Freivalds. <em>Fast Probabilistic Algorithms.</em> MFCS '79, Springer, 1979. <a href="https://doi.org/10.1007/3-540-09526-8_5">doi:10.1007/3-540-09526-8_5</a></li>
       <li id="ref-5">Justin Thaler. <em>Proofs, Arguments, and Zero-Knowledge.</em> Foundations and Trends in Privacy and Security, 4(2&ndash;4):117&ndash;660, 2022. <a href="https://doi.org/10.1561/3300000030">doi:10.1561/3300000030</a></li>
-      <li id="ref-6">Ulrich Hab&ouml;ck. <em>Multivariate Lookups Based on Logarithmic Derivatives.</em> IACR Cryptology ePrint Archive, Paper 2022/1530, 2022. <a href="https://eprint.iacr.org/2022/1530">eprint.iacr.org/2022/1530</a></li>
-      <li id="ref-7">Shahar Papini and Ulrich Hab&ouml;ck. <em>Improving Logarithmic Derivative Lookups Using GKR.</em> IACR Cryptology ePrint Archive, Paper 2023/1284, 2023. <a href="https://eprint.iacr.org/2023/1284">eprint.iacr.org/2023/1284</a></li>
-      <li id="ref-8">Scott Ames, Carmit Hazay, Yuval Ishai, and Muthuramakrishnan Venkitasubramaniam. <em>Ligero: Lightweight Sublinear Arguments Without a Trusted Setup.</em> ACM CCS '17, pp. 2087&ndash;2104, 2017. <a href="https://doi.org/10.1145/3133956.3134104">doi:10.1145/3133956.3134104</a></li>
-      <li id="ref-9">Eli Ben-Sasson, Dan Carmon, Yuval Ishai, Swastik Kopparty, and Shubhangi Saraf. <em>Proximity Gaps for Reed&ndash;Solomon Codes.</em> IEEE FOCS '20, pp. 900&ndash;909, 2020. <a href="https://eprint.iacr.org/2020/654">eprint.iacr.org/2020/654</a></li>
+      <li id="ref-6">Ulrich Hab&ouml;ck. <em>Multivariate Lookups Based on Logarithmic Derivatives.</em> IACR ePrint 2022/1530, 2022. <a href="https://eprint.iacr.org/2022/1530">eprint.iacr.org/2022/1530</a></li>
+      <li id="ref-7">Shahar Papini and Ulrich Hab&ouml;ck. <em>Improving Logarithmic Derivative Lookups Using GKR.</em> IACR ePrint 2023/1284, 2023. <a href="https://eprint.iacr.org/2023/1284">eprint.iacr.org/2023/1284</a></li>
+      <li id="ref-8">Scott Ames, Carmit Hazay, Yuval Ishai, and Muthuramakrishnan Venkitasubramaniam. <em>Ligero: Lightweight Sublinear Arguments Without a Trusted Setup.</em> ACM CCS '17, 2017. <a href="https://doi.org/10.1145/3133956.3134104">doi:10.1145/3133956.3134104</a></li>
+      <li id="ref-9">Eli Ben-Sasson, Dan Carmon, Yuval Ishai, Swastik Kopparty, and Shubhangi Saraf. <em>Proximity Gaps for Reed&ndash;Solomon Codes.</em> IEEE FOCS '20, 2020. <a href="https://eprint.iacr.org/2020/654">eprint.iacr.org/2020/654</a></li>
       <li id="ref-10">Haochen Sun, Jason Li, and Hongyang Zhang. <em>zkLLM: Zero Knowledge Proofs for Large Language Models.</em> ACM CCS '24, 2024. <a href="https://arxiv.org/abs/2404.16109">arXiv:2404.16109</a></li>
-      <li id="ref-11">Nicolas Gailly, Ismael Hishon-Rezaizadeh, Tianyi Liu, Nicholas Mainardi, Dimitrios Papadopoulos, Charalampos Papamanthou, Christodoulos Pappas, Shravan Srinivasan, Zack Youell, and Yupeng Zhang. <em>DeepProve: Verifiable End-to-End Large Language Model Inference.</em> IACR ePrint 2026/1112, 2026. <a href="https://eprint.iacr.org/2026/1112">eprint.iacr.org/2026/1112</a></li>
-      <li id="ref-12">Jack Min Ong, Matthew Di Ferrante, Aaron Pazdera, Ryan Garner, Sami Jaghouar, Manveer Basra, Max Ryabinin, and Johannes Hagemann. <em>TOPLOC: A Locality Sensitive Hashing Scheme for Trustless Verifiable Inference.</em> 2025. <a href="https://arxiv.org/abs/2501.16007">arXiv:2501.16007</a></li>
-      <li id="ref-13">Guangxuan Xiao, Ji Lin, Mickael Seznec, Hao Wu, Julien Demouth, and Song Han. <em>SmoothQuant: Accurate and Efficient Post-Training Quantization for Large Language Models.</em> ICML 2023, PMLR 202:38087&ndash;38099, 2023. <a href="https://arxiv.org/abs/2211.10438">arXiv:2211.10438</a></li>
-      <li id="ref-14">Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody Hao Yu, Joseph E. Gonzalez, Hao Zhang, and Ion Stoica. <em>Efficient Memory Management for Large Language Model Serving with PagedAttention.</em> ACM SOSP '23, pp. 611&ndash;626, 2023. <a href="https://arxiv.org/abs/2309.06180">arXiv:2309.06180</a></li>
+      <li id="ref-11">Nicolas Gailly, Ismael Hishon-Rezaizadeh, Tianyi Liu, Nicholas Mainardi, Dimitrios Papadopoulos, Charalampos Papamanthou, et al. <em>DeepProve: Verifiable End-to-End Large Language Model Inference.</em> IACR ePrint 2026/1112, 2026. <a href="https://eprint.iacr.org/2026/1112">eprint.iacr.org/2026/1112</a></li>
+      <li id="ref-12">Jack Min Ong, Matthew Di Ferrante, Aaron Pazdera, Ryan Garner, Sami Jaghouar, et al. <em>TOPLOC: A Locality Sensitive Hashing Scheme for Trustless Verifiable Inference.</em> 2025. <a href="https://arxiv.org/abs/2501.16007">arXiv:2501.16007</a></li>
+      <li id="ref-13">Guangxuan Xiao, Ji Lin, Mickael Seznec, Hao Wu, Julien Demouth, and Song Han. <em>SmoothQuant: Accurate and Efficient Post-Training Quantization for Large Language Models.</em> ICML '23, 2023. <a href="https://arxiv.org/abs/2211.10438">arXiv:2211.10438</a></li>
+      <li id="ref-14">Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, et al. <em>Efficient Memory Management for Large Language Model Serving with PagedAttention.</em> ACM SOSP '23, 2023. <a href="https://arxiv.org/abs/2309.06180">arXiv:2309.06180</a></li>
       <li id="ref-15">Qwen Team (An Yang et al.). <em>Qwen2.5 Technical Report.</em> 2024. <a href="https://arxiv.org/abs/2412.15115">arXiv:2412.15115</a></li>
-      <li id="ref-16">Loubna Ben Allal, Anton Lozhkov, Elie Bakouch, Gabriel Mart&iacute;n Bl&aacute;zquez, Guilherme Penedo, Lewis Tunstall, et al. <em>SmolLM2: When Smol Goes Big &mdash; Data-Centric Training of a Small Language Model.</em> 2025. <a href="https://arxiv.org/abs/2502.02737">arXiv:2502.02737</a></li>
+      <li id="ref-16">Loubna Ben Allal, Anton Lozhkov, Elie Bakouch, Gabriel Mart&iacute;n Bl&aacute;zquez, et al. <em>SmolLM2: When Smol Goes Big.</em> 2025. <a href="https://arxiv.org/abs/2502.02737">arXiv:2502.02737</a></li>
       <li id="ref-17">Yonadav Shavit. <em>What Does It Take to Catch a Chinchilla? Verifying Rules on Large-Scale Neural Network Training via Compute Monitoring.</em> 2023. <a href="https://arxiv.org/abs/2303.11341">arXiv:2303.11341</a></li>
-      <li id="ref-18">Girish Sastry, Lennart Heim, Haydn Belfield, Markus Anderljung, Miles Brundage, et al. <em>Computing Power and the Governance of Artificial Intelligence.</em> 2024. <a href="https://arxiv.org/abs/2402.08797">arXiv:2402.08797</a></li>
+      <li id="ref-18">Girish Sastry, Lennart Heim, Haydn Belfield, Markus Anderljung, et al. <em>Computing Power and the Governance of Artificial Intelligence.</em> 2024. <a href="https://arxiv.org/abs/2402.08797">arXiv:2402.08797</a></li>
       <li id="ref-19">Daniel Kokotajlo, Scott Alexander, Thomas Larsen, Eli Lifland, and Romeo Dean. <em>AI 2027.</em> AI Futures Project, April 2025. <a href="https://ai-2027.com">ai-2027.com</a></li>
+      <li id="ref-20">Hadas Zeilberger, Binyi Chen, and Ben Fisch. <em>BaseFold: Efficient Field-Agnostic Polynomial Commitment Schemes from Foldable Codes.</em> CRYPTO 2024. <a href="https://eprint.iacr.org/2023/1705">eprint.iacr.org/2023/1705</a></li>
+      <li id="ref-21">Simon Josefsson and Ilari Liusvaara. <em>Edwards-Curve Digital Signature Algorithm (EdDSA).</em> IETF RFC 8032, 2017. <a href="https://datatracker.ietf.org/doc/html/rfc8032">RFC 8032</a></li>
+      <li id="ref-22">Bita Darvish Rouhani, Ritchie Zhao, Ankit More, Mathew Hall, et al. <em>Microscaling Data Formats for Deep Learning.</em> 2023. <a href="https://arxiv.org/abs/2310.10537">arXiv:2310.10537</a></li>
     </ol>
 
     <div class="bibtex-box no-print">
@@ -354,7 +467,7 @@ ol.refs a:hover { text-decoration: underline; }
       </div>
       <pre id="bibText">@misc{mclaughlin2026tokenscope,
   author = {Ian McLaughlin},
-  title  = {TokenScope: Batch-Invariant Cross-GPU Exact-INT8 Replay Auditing and Composed F_{p^2} Reference Verification for Public-Weight LLMs},
+  title  = {TokenScope: Zero-Weight Cryptographic Proofs of 30-Layer LLM Inference, Commit-and-Prove Receipts, and Router-Scale Verifiable Serving},
   year   = {2026},
   url    = {https://github.com/ianm199/tokenscope}
 }</pre>
@@ -363,6 +476,7 @@ ol.refs a:hover { text-decoration: underline; }
 </div>
 
 <script>
+document.getElementById("printBtn").addEventListener("click", () => window.print());
 document.getElementById("copyBibBtn").addEventListener("click", async () => {
   await navigator.clipboard.writeText(document.getElementById("bibText").textContent);
   const b = document.getElementById("copyBibBtn");
