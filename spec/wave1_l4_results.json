@@ -1,0 +1,84 @@
+{
+  "gpu": "NVIDIA L4",
+  "models": {
+    "Qwen/Qwen2.5-1.5B-Instruct": {
+      "model_digest_sq": "04999f2057a0b7380469b95d5815d7ac728a653bdd7cba8814137ba578fd1469",
+      "wikitext2_full_test": {
+        "tokens": 297984,
+        "windows": 291,
+        "bf16_ppl": 10.7074,
+        "exact_int8_sq_ppl": 11.0569,
+        "delta_pct": 3.26
+      },
+      "batch_invariance_max_bit_diff": 0,
+      "throughput_64tok": {
+        "B=1": {
+          "median_ms": 561.63,
+          "total_tok_s": 113.96,
+          "per_seq_tok_s": 113.96
+        },
+        "B=8": {
+          "median_ms": 716.41,
+          "total_tok_s": 714.68,
+          "per_seq_tok_s": 89.33
+        },
+        "B=16": {
+          "median_ms": 920.7,
+          "total_tok_s": 1112.2,
+          "per_seq_tok_s": 69.51
+        },
+        "B=32": {
+          "median_ms": 1152.52,
+          "total_tok_s": 1776.98,
+          "per_seq_tok_s": 55.53
+        }
+      },
+      "replay_ms": {
+        "S=64": 17.74,
+        "S=256": 31.02,
+        "S=512": 77.95,
+        "S=1024": 231.27,
+        "S=2048": 725.77,
+        "S=4096": 2531.57,
+        "S=8192": 9253.55
+      }
+    },
+    "Qwen/Qwen2.5-7B-Instruct": {
+      "model_digest_sq": "a614453a12507976204c2a876302561630c09d35d77296e39626bae1ffec015e",
+      "wikitext2_full_test": {
+        "tokens": 297984,
+        "windows": 291,
+        "bf16_ppl": 8.3191,
+        "exact_int8_sq_ppl": 8.623,
+        "delta_pct": 3.65
+      },
+      "batch_invariance_max_bit_diff": 0,
+      "throughput_64tok": {
+        "B=1": {
+          "median_ms": 2025.76,
+          "total_tok_s": 31.59,
+          "per_seq_tok_s": 31.59
+        },
+        "B=8": {
+          "median_ms": 2443.64,
+          "total_tok_s": 209.52,
+          "per_seq_tok_s": 26.19
+        },
+        "B=16": {
+          "median_ms": 3007.44,
+          "total_tok_s": 340.49,
+          "per_seq_tok_s": 21.28
+        }
+      },
+      "replay_ms": {
+        "S=64": 42.93,
+        "S=256": 94.02,
+        "S=512": 214.52,
+        "S=1024": 558.69,
+        "S=2048": 1796.89,
+        "S=4096": 6147.43,
+        "S=8192": 22031.92
+      }
+    }
+  }
+}

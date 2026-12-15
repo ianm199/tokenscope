@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>TokenScope — Live Inference Auditor (NVIDIA L4)</title>
+<style>
+  :root {
+    --bg: #070d19;
+    --panel: #0f172a;
+    --panel-2: #162238;
+    --border: #263552;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #2dd4bf;
+    --accent-dim: #115e59;
+    --good: #22c55e;
+    --good-bg: rgba(34, 197, 94, 0.14);
+    --bad: #ef4444;
+    --bad-bg: rgba(239, 68, 68, 0.16);
+    --warn: #f59e0b;
+    --warn-bg: rgba(245, 158, 11, 0.16);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; min-height: 100%; overflow-x: hidden; overflow-y: auto;
+    background: var(--bg); color: var(--text); font-family: var(--sans);
+  }
+  .app {
+    display: flex; flex-direction: column; width: 100%; min-height: 100%;
+    padding: 16px 22px 28px; gap: 12px;
+  }
+  body.video-mode { height: 100%; overflow: hidden; }
+  body.video-mode .app { height: 100%; padding-bottom: 84px; }
+  body:not(.video-mode) .caption-bar, body:not(.video-mode) #demoCursor { display: none; }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 10px 18px; flex: 0 0 auto; gap: 12px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .dot {
+    width: 12px; height: 12px; border-radius: 50%; background: var(--good);
+    box-shadow: 0 0 12px var(--good); flex: 0 0 auto;
+  }
+  .title { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; }
+  .subtitle { font-size: 12.5px; color: var(--muted); font-family: var(--mono); }
+  .telem { display: flex; gap: 10px; align-items: center; font-family: var(--mono); font-size: 12px; flex-wrap: nowrap; }
+  .pill-stat {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 10px; display: flex; gap: 7px; align-items: center; white-space: nowrap;
+  }
+  .pill-stat .k { color: var(--muted); font-size: 11px; text-transform: uppercase; }
+  .pill-stat .v { color: var(--text); font-weight: 700; }
+  .pill-stat .v.good { color: var(--good); }
+  .pill-stat .v.accent { color: var(--accent); }
+  .pill-stat .v.warn { color: var(--warn); }
+
+  .mental-model {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; flex: 0 0 auto;
+  }
+  .mm-card {
+    background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--accent);
+    border-radius: 10px; padding: 10px 14px;
+  }
+  .mm-title {
+    font-family: var(--mono); font-size: 11px; font-weight: 800; text-transform: uppercase;
+    letter-spacing: 0.05em; color: var(--accent); margin-bottom: 4px;
+  }
+  .mm-body { font-size: 12.5px; line-height: 1.45; color: #cbd5e1; }
+  .mm-body strong { color: var(--text); }
+  body.video-mode .mental-model { display: none; }
+
+  .main {
+    display: grid; grid-template-columns: 0.92fr 1.08fr; gap: 16px;
+    flex: 1 1 auto; min-height: 0;
+  }
+  .col {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+    padding: 18px 20px; display: flex; flex-direction: column; gap: 13px; min-height: 0;
+  }
+  .col-head {
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--border); padding-bottom: 10px;
+  }
+  .col-title { font-size: 16px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent); }
+  .endpoint { font-family: var(--mono); font-size: 12px; color: var(--muted); background: var(--panel-2); padding: 4px 9px; border-radius: 6px; }
+
+  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .mode-btn {
+    background: var(--panel-2); color: var(--text); border: 1.5px solid var(--border);
+    border-radius: 10px; padding: 10px 12px; text-align: left; cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .mode-btn .mt { font-weight: 700; font-size: 13.5px; display: block; }
+  .mode-btn .ms { font-size: 11.5px; color: var(--muted); font-family: var(--mono); display: block; margin-top: 2px; }
+  .mode-btn.active.honest { border-color: var(--good); background: var(--good-bg); }
+  .mode-btn.active.cheat { border-color: var(--bad); background: var(--bad-bg); }
+
+  .prompt-row { display: flex; gap: 10px; }
+  .prompt-in {
+    flex: 1; background: #0a1222; color: var(--text); border: 1px solid var(--border);
+    border-radius: 9px; padding: 11px 14px; font-size: 14px; font-family: var(--sans);
+  }
+  .btn-primary {
+    background: var(--accent); color: #042f2e; border: none; border-radius: 9px;
+    padding: 11px 18px; font-weight: 800; font-size: 14px; cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn-audit {
+    background: linear-gradient(135deg, #2dd4bf, #38bdf8); color: #042f2e; border: none;
+    border-radius: 10px; padding: 13px 20px; font-weight: 800; font-size: 15px; cursor: pointer;
+    width: 100%; letter-spacing: 0.01em;
+  }
+  .btn-primary:disabled, .btn-audit:disabled { opacity: 0.55; cursor: default; }
+
+  .resp-box {
+    background: #091120; border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px 16px; min-height: 145px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .resp-text { font-size: 15.5px; line-height: 1.5; color: #f8fafc; min-height: 68px; }
+  .hdr-strip {
+    display: flex; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--border);
+    padding-top: 9px; font-family: var(--mono); font-size: 12px;
+  }
+  .badge {
+    padding: 4px 8px; border-radius: 6px; background: var(--panel-2);
+    border: 1px solid var(--border); color: var(--muted);
+  }
+  .badge strong { color: var(--text); }
+  .badge.good { background: var(--good-bg); border-color: var(--good); color: var(--good); }
+  .badge.warn { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); }
+  .badge.bad { background: var(--bad-bg); border-color: var(--bad); color: var(--bad); }
+
+  .log-box {
+    flex: 1 1 auto; min-height: 0; background: #050a14; border: 1px solid var(--border);
+    border-radius: 10px; padding: 11px 14px; font-family: var(--mono); font-size: 12px;
+    line-height: 1.55; color: #cbd5e1; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end;
+  }
+  .log-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .log-line.ok { color: #4ade80; }
+  .log-line.err { color: #f87171; font-weight: 700; }
+  .log-line.info { color: #38bdf8; }
+
+  .verdict {
+    border-radius: 12px; padding: 15px 18px; border: 2px solid var(--border);
+    background: var(--panel-2); display: flex; align-items: center; justify-content: space-between;
+    gap: 14px;
+  }
+  .verdict.pass { border-color: var(--good); background: var(--good-bg); }
+  .verdict.fail { border-color: var(--bad); background: var(--bad-bg); }
+  .verdict.busy { border-color: var(--accent); background: rgba(45, 212, 191, 0.10); }
+  .v-main { font-size: 22px; font-weight: 800; letter-spacing: -0.01em; }
+  .verdict.pass .v-main { color: #4ade80; }
+  .verdict.fail .v-main { color: #f87171; }
+  .v-detail { font-family: var(--mono); font-size: 13px; color: var(--text); margin-top: 3px; }
+  .v-tag {
+    font-family: var(--mono); font-size: 13px; font-weight: 800; padding: 6px 12px;
+    border-radius: 8px; background: rgba(0,0,0,0.3); border: 1px solid currentColor;
+  }
+
+  .chain { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .stage {
+    background: var(--panel-2); border: 1.5px solid var(--border); border-radius: 9px;
+    padding: 9px 10px; text-align: center;
+  }
+  .stage .sn { font-family: var(--mono); font-size: 10.5px; color: var(--muted); text-transform: uppercase; }
+  .stage .sv { font-size: 12.5px; font-weight: 700; margin-top: 3px; }
+  .stage.pass { border-color: var(--good); background: var(--good-bg); color: #86efac; }
+  .stage.fail { border-color: var(--bad); background: var(--bad-bg); color: #fca5a5; }
+
+  .layer-label { font-family: var(--mono); font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; display: flex; justify-content: space-between; }
+  .layer-grid {
+    display: grid; grid-template-columns: repeat(7, 1fr); grid-template-rows: repeat(4, 1fr);
+    gap: 8px; flex: 1 1 auto; min-height: 220px;
+  }
+  .ltile {
+    background: #0b1324; border: 1.5px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; display: flex; flex-direction: column; justify-content: space-between;
+    font-family: var(--mono); transition: background 0.12s, border-color 0.12s;
+  }
+  .ltile .ln { font-size: 13px; font-weight: 800; color: var(--text); }
+  .ltile .ls { font-size: 11px; color: var(--muted); }
+  .ltile.pass { border-color: var(--good); background: var(--good-bg); }
+  .ltile.pass .ls { color: #86efac; }
+  .ltile.fail { border-color: var(--bad); background: var(--bad-bg); box-shadow: 0 0 16px rgba(239, 68, 68, 0.45); }
+  .ltile.fail .ln { color: #fecaca; }
+  .ltile.fail .ls { color: #fca5a5; font-weight: 700; }
+
+  .receipt {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px;
+  }
+  .rbox {
+    background: #0a1222; border: 1px solid var(--border); border-radius: 8px;
+    padding: 9px 11px; font-family: var(--mono);
+  }
+  .rbox .rk { font-size: 10.5px; color: var(--muted); text-transform: uppercase; }
+  .rbox .rv { font-size: 15px; font-weight: 700; color: var(--text); margin-top: 3px; }
+  .rbox .rv.good { color: #4ade80; }
+
+  /* Caption banner for demo video */
+  .caption-bar {
+    position: fixed; left: 22px; right: 22px; bottom: 14px; height: 54px;
+    background: rgba(2, 6, 23, 0.96); border: 1.5px solid var(--accent);
+    border-radius: 12px; display: flex; align-items: center; justify-content: center;
+    padding: 0 22px; font-size: 18.5px; font-weight: 600; color: #f8fafc;
+    letter-spacing: -0.01em; box-shadow: 0 8px 28px rgba(0,0,0,0.6); z-index: 900;
+  }
+  .caption-step {
+    background: var(--accent); color: #042f2e; font-family: var(--mono); font-size: 13px;
+    font-weight: 800; padding: 4px 10px; border-radius: 6px; margin-right: 14px; text-transform: uppercase;
+  }
+  /* Visible cursor + click ripple for video clarity */
+  #demoCursor {
+    position: fixed; width: 22px; height: 22px; border-radius: 50%;
+    background: rgba(45, 212, 191, 0.92); border: 2.5px solid #ffffff;
+    box-shadow: 0 0 14px rgba(45, 212, 191, 0.9);
+    pointer-events: none; z-index: 1000; transform: translate(-50%, -50%);
+    left: -40px; top: -40px; transition: left 0.35s cubic-bezier(0.22, 1, 0.36, 1), top 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .ripple {
+    position: fixed; width: 16px; height: 16px; border-radius: 50%;
+    border: 3px solid #2dd4bf; pointer-events: none; z-index: 999;
+    transform: translate(-50%, -50%); animation: rip 0.55s ease-out forwards;
+  }
+  @keyframes rip {
+    0% { width: 16px; height: 16px; opacity: 1; }
+    100% { width: 64px; height: 64px; opacity: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div class="brand">
+      <div class="dot" id="gpuDot"></div>
+      <div>
+        <div class="title">TokenScope — Deterministic Replay &amp; Experimental TS01 Auditor</div>
+        <div class="subtitle" id="gpuSubtitle">Connecting to live NVIDIA L4...</div>
+      </div>
+    </div>
+    <div class="telem">
+      <div class="pill-stat"><span class="k">Model</span><span class="v accent" id="tModel">Qwen2.5-1.5B-Instruct (Exact-INT8)</span></div>
+      <div class="pill-stat"><span class="k">Public SHA-256</span><span class="v" id="tDigest">loading...</span></div>
+      <div class="pill-stat"><span class="k">Provider Prove Cost</span><span class="v good">0% (Replay)</span></div>
+      <div class="pill-stat"><span class="k">Mode</span><span class="v accent" id="tMode">Connecting...</span></div>
+      <div class="pill-stat"><span class="k">GPU Telemetry</span><span class="v" id="tGpu">-- W · --°C</span></div>
+      <div class="pill-stat" style="flex-direction:row;align-items:center;gap:10px;">
+        <a href="../" style="color:var(--accent);text-decoration:none;font:600 11.5px var(--mono);">Home</a>
+        <a href="../demo/" style="color:var(--accent);text-decoration:none;font:600 11.5px var(--mono);">WebGPU</a>
+        <a href="../paper/" style="color:var(--accent);text-decoration:none;font:600 11.5px var(--mono);">Paper</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="mental-model">
+    <div class="mm-card">
+      <div class="mm-title">What Replay Verifies (Sound)</div>
+      <div class="mm-body">Deterministic single-pass replay re-executes the exact public <code>INT8</code> weights, scales, biases, <code>RMSNorm</code> gains, and <code>RoPE</code> tables in <strong>17.7 ms</strong> (1.5B, S=64) to <strong>42.9 ms</strong> (7B, S=64) on L4 with <strong>0 soundness error</strong> and <strong>0% provider proving cost</strong>.</div>
+    </div>
+    <div class="mm-card">
+      <div class="mm-title">0-Bit KV-Cache = Prefill = Cross-GPU</div>
+      <div class="mm-body">Associative exact integer math (<code>int8 &times; int8 &rarr; int32</code>) plus 14-bit Flash integer attention yields <strong>0-bit identical logits</strong> across token-by-token decode (B=1..32), one parallel prefill pass, and distinct GPU architectures.</div>
+    </div>
+    <div class="mm-card">
+      <div class="mm-title">Archived TS01 Trace + Live TS02 WASM</div>
+      <div class="mm-body">The 28-layer grid replays an archived <code>TS01</code> diagnostic trace; the accept/reject verdict is driven by sound deterministic replay. For the zero-gap composed <code>F_{p&sup2;}</code> + Ligero PCS cryptographic verifier (<code>TS02</code>), open the <a href="../demo/" style="color:var(--accent);">live Rust/WASM Demo</a>.</div>
+    </div>
+  </div>
+
+  <div class="main">
+    <!-- LEFT: UNTRUSTED INFERENCE PROVIDER -->
+    <div class="col">
+      <div class="col-head">
+        <div class="col-title">1. Untrusted Inference Provider</div>
+        <div class="endpoint">POST /v1/chat/completions</div>
+      </div>
+
+      <div class="modes" id="modeBtns">
+        <button type="button" class="mode-btn honest active" data-mode="honest" id="m-honest">
+          <span class="mt">Honest Provider (Exact-INT8)</span>
+          <span class="ms">Runs exact public weights &middot; 0% provider proving cost</span>
+        </button>
+        <button type="button" class="mode-btn cheat" data-mode="cheat_int4_l5" id="m-int4">
+          <span class="mt">Cheat 1: Silent INT4 (Layer 5)</span>
+          <span class="ms">Downgrades L5 gate_proj + spoofs honest digest</span>
+        </button>
+        <button type="button" class="mode-btn cheat" data-mode="cheat_1bit_l17" id="m-bit1">
+          <span class="mt">Cheat 2: Deep 1-Bit Edit (Layer 17)</span>
+          <span class="ms">Flips 1 weight / 1.5B + spoofs honest digest</span>
+        </button>
+        <button type="button" class="mode-btn cheat" data-mode="cheat_last_token" id="m-tok">
+          <span class="mt">Cheat 3: Last-Token Forgery</span>
+          <span class="ms">Honest weights &middot; edits final returned token</span>
+        </button>
+      </div>
+
+      <div class="prompt-row">
+        <input class="prompt-in" id="promptInput" value="Explain in two sentences why public-weight proof of inference is 100x cheaper than ZKML:" />
+        <button type="button" class="btn-primary" id="sendBtn">Send Inference</button>
+      </div>
+
+      <div class="resp-box">
+        <div class="resp-text" id="respText">Click "Send Inference" to run exact-INT8 KV-cache decode on the live NVIDIA L4...</div>
+        <div class="hdr-strip">
+          <span class="badge">Req ID: <strong id="hReqId">—</strong></span>
+          <span class="badge" id="hDigestBadge">X-TokenScope-Digest: <strong id="hDigest">—</strong></span>
+          <span class="badge good" id="hDiffBadge">KV = Prefill: <strong id="hDiff">—</strong></span>
+          <span class="badge">Decode: <strong id="hDecode">—</strong></span>
+        </div>
+      </div>
+
+      <div class="log-box" id="logBox"></div>
+    </div>
+
+    <!-- RIGHT: DETERMINISTIC REPLAY & TS01 AUDITOR -->
+    <div class="col">
+      <div class="col-head">
+        <div class="col-title">2. Independent Auditor (Replay + Experimental TS01 Trace)</div>
+        <div class="endpoint">replay_verify_completion &rarr; 0-bit exact</div>
+      </div>
+
+      <button type="button" class="btn-audit" id="auditBtn" disabled>Run Deterministic Replay Audit + Inspect Experimental TS01 Trace</button>
+
+      <div class="verdict" id="verdictBox">
+        <div>
+          <div class="v-main" id="verdictTitle">AWAITING COMPLETED INFERENCE TURN</div>
+          <div class="v-detail" id="verdictDetail">Provider commits to output tokens first; router challenges 1% of completed requests post-hoc.</div>
+        </div>
+        <div class="v-tag" id="verdictTag">IDLE</div>
+      </div>
+
+      <div class="chain">
+        <div class="stage" id="st-header"><div class="sn">1. Header Hash</div><div class="sv">Pending</div></div>
+        <div class="stage" id="st-embed"><div class="sn">2. Prompt Embed</div><div class="sv">Pending</div></div>
+        <div class="stage" id="st-layers"><div class="sn">3. 28L Weights</div><div class="sv">0 / 196</div></div>
+        <div class="stage" id="st-lm"><div class="sn">4. lm_head + LUTs</div><div class="sv">Pending</div></div>
+        <div class="stage" id="st-argmax"><div class="sn">5. 151k Argmax</div><div class="sv">Pending</div></div>
+      </div>
+
+      <div class="layer-label">
+        <span>Experimental TS01 Reference-Prover Trace (28 Layers &times; 7 Projections + Scale-Binds)</span>
+        <span id="layerProgress">0 / 28 layers checked</span>
+      </div>
+      <div class="layer-grid" id="layerGrid"></div>
+
+      <div class="receipt">
+        <div class="rbox"><div class="rk">Replay Audit (Sound)</div><div class="rv good" id="rPf">—</div></div>
+        <div class="rbox"><div class="rk">TS01 Proof Size</div><div class="rv" id="rKb">—</div></div>
+        <div class="rbox"><div class="rk">Exp. TS01 Prover</div><div class="rv" id="rPr">—</div></div>
+        <div class="rbox"><div class="rk">Exp. TS01 GPU Ver.</div><div class="rv" id="rVer">—</div></div>
+        <div class="rbox"><div class="rk">Provider Prove Cost</div><div class="rv good" id="rTax">0% (Replay)</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="caption-bar" id="captionBar">
+  <span class="caption-step" id="capStep">LIVE GPU</span>
+  <span id="capText">Booting exact-INT8 Qwen2.5-1.5B-Instruct on a live NVIDIA L4...</span>
+</div>
+<div id="demoCursor"></div>
+
+<script>
+(function () {
+  let activeMode = "honest";
+  let lastReqId = null;
+  let lastBusy = false;
+  let staticSession = null;
+  const staticReqMap = new Map();
+
+  async function apiGetStatus() {
+    try {
+      const r = await fetch("./api/status");
+      if (r.ok && (r.headers.get("content-type") || "").includes("json")) return await r.json();
+    } catch (_) {}
+    try {
+      const r = await fetch("/api/status");
+      if (r.ok && (r.headers.get("content-type") || "").includes("json")) return await r.json();
+    } catch (_) {}
+    const sr = await fetch("./sample_l4_session.json");
+    if (!sr.ok) throw new Error(`Failed to load sample_l4_session.json (${sr.status})`);
+    staticSession = await sr.json();
+    for (const [mode, sc] of Object.entries(staticSession.scenarios)) {
+      staticReqMap.set(sc.chat.request_id, mode);
+    }
+    return { ...staticSession.status, replay_mode: true, recorded_prompt: staticSession.prompt };
+  }
+
+  async function apiPostChat(payload) {
+    if (staticSession) {
+      await new Promise(res => setTimeout(res, 450));
+      const sc = staticSession.scenarios[payload.mode || "honest"];
+      if (!sc) throw new Error(`Unknown mode ${payload.mode}`);
+      return sc.chat;
+    }
+    const r = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return await r.json();
+  }
+
+  async function apiPostAudit(payload) {
+    if (staticSession) {
+      await new Promise(res => setTimeout(res, 500));
+      const mode = staticReqMap.get(payload.request_id);
+      if (!mode) throw new Error(`Unknown request_id ${payload.request_id}`);
+      return staticSession.scenarios[mode].audit;
+    }
+    const r = await fetch("/api/audit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return await r.json();
+  }
+
+  const logBox = document.getElementById("logBox");
+  const layerGrid = document.getElementById("layerGrid");
+  const tiles = [];
+  for (let i = 0; i < 28; i++) {
+    const el = document.createElement("div");
+    el.className = "ltile";
+    el.innerHTML = `<span class="ln">L${i}</span><span class="ls">7 proj</span>`;
+    layerGrid.appendChild(el);
+    tiles.push(el);
+  }
+
+  function addLog(msg, cls = "") {
+    const d = document.createElement("div");
+    d.className = "log-line " + cls;
+    const ts = new Date().toISOString().slice(11, 19);
+    d.textContent = `[${ts}] ${msg}`;
+    logBox.appendChild(d);
+    while (logBox.children.length > 9) logBox.removeChild(logBox.firstChild);
+  }
+
+  function resetAuditUI() {
+    tiles.forEach((t, i) => { t.className = "ltile"; t.querySelector(".ls").textContent = "7 proj"; });
+    ["st-header", "st-embed", "st-layers", "st-lm", "st-argmax"].forEach(id => {
+      const el = document.getElementById(id);
+      el.className = "stage";
+      el.querySelector(".sv").textContent = id === "st-layers" ? "0 / 196" : "Pending";
+    });
+    document.getElementById("layerProgress").textContent = "0 / 28 layers verified";
+    const vb = document.getElementById("verdictBox");
+    vb.className = "verdict";
+    document.getElementById("verdictTitle").textContent = "AWAITING AUDIT CHALLENGE";
+    document.getElementById("verdictDetail").textContent = "Completion committed. Click Audit to run deterministic replay and inspect the archived 28-layer TS01 diagnostic trace.";
+    document.getElementById("verdictTag").textContent = "READY";
+    ["rKb", "rPf", "rPr", "rVer", "rTax"].forEach(id => (document.getElementById(id).textContent = "—"));
+  }
+
+  let isReplayMode = false;
+  function updateGpu(g) {
+    if (!g) return;
+    document.getElementById("tGpu").textContent = `${g.power_w} W · ${g.temp_c}°C · ${(g.vram_used_mb/1024).toFixed(1)}/${(g.vram_total_mb/1024).toFixed(0)} GB`;
+    const modeLabel = isReplayMode ? "Archived NVIDIA L4 Session Replay" : "Live NVIDIA L4 HTTP Bridge";
+    document.getElementById("gpuSubtitle").textContent = `${g.gpu_name} · ${g.gpu_uuid.slice(0, 22)}... · ${modeLabel}`;
+  }
+
+  document.querySelectorAll("#modeBtns .mode-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#modeBtns .mode-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeMode = btn.dataset.mode;
+      addLog(`Provider switched mode -> ${activeMode}`, activeMode === "honest" ? "ok" : "err");
+    });
+  });
+
+  async function initStatus() {
+    addLog("Loading TokenScope session telemetry...", "info");
+    const s = await apiGetStatus();
+    document.getElementById("tModel").textContent = `${s.model_id.split("/")[1]} (Exact-INT8 · ${s.n_layers}L)`;
+    document.getElementById("tDigest").textContent = s.model_digest.slice(0, 16) + "...";
+    const tm = document.getElementById("tMode");
+    isReplayMode = Boolean(s.replay_mode);
+    if (s.replay_mode) {
+      tm.textContent = "ARCHIVED L4 REPLAY";
+      tm.className = "v warn";
+      if (s.recorded_prompt) document.getElementById("promptInput").value = s.recorded_prompt;
+      document.getElementById("promptInput").readOnly = true;
+      document.getElementById("promptInput").title = "Static replay mode: displays authentic captured NVIDIA L4 receipts for this prompt.";
+    } else {
+      tm.textContent = "LIVE L4 GPU";
+      tm.className = "v good";
+    }
+    updateGpu(s.gpu);
+    const label = isReplayMode ? "Archived L4 session loaded" : `NVIDIA L4 READY (${s.gpu.gpu_uuid.slice(0, 18)})`;
+    addLog(`${label} · ${s.model_id} · full parameter digest ${s.model_digest.slice(0, 16)}...`, "ok");
+    window.__poiReady = true;
+  }
+
+  document.getElementById("sendBtn").addEventListener("click", async () => {
+    if (lastBusy) return;
+    lastBusy = true;
+    window.__chatDone = false;
+    document.getElementById("sendBtn").disabled = true;
+    document.getElementById("auditBtn").disabled = true;
+    const prompt = document.getElementById("promptInput").value;
+    document.getElementById("respText").textContent = isReplayMode
+      ? "Loading archived NVIDIA L4 exact-INT8 receipt..."
+      : "Generating exact-INT8 tokens on live NVIDIA L4...";
+    addLog(`POST /v1/chat/completions [mode=${activeMode}]`, "info");
+    try {
+      const d = await apiPostChat({ prompt, max_tokens: 24, mode: activeMode });
+      if (d.error) throw new Error(d.error);
+      lastReqId = d.request_id;
+      document.getElementById("respText").textContent = d.text;
+      document.getElementById("hReqId").textContent = d.request_id;
+      document.getElementById("hDigest").textContent = d.header_model_digest.slice(0, 12) + "...";
+      const hb = document.getElementById("hDigestBadge");
+      if (d.header_spoofed) {
+        hb.className = "badge warn";
+        document.getElementById("hDigest").textContent = d.header_model_digest.slice(0, 12) + "... (SPOOFED)";
+      } else {
+        hb.className = "badge good";
+      }
+      document.getElementById("hDiff").textContent = `${d.kv_vs_prefill_diff} bits diff`;
+      document.getElementById("hDecode").textContent = `${d.decode_ms} ms (${d.gen_tokens_n} tok)`;
+      updateGpu(d.gpu);
+      addLog(`200 OK ${d.request_id} · ${d.gen_tokens_n} tok in ${d.decode_ms} ms · KV==Prefill diff=${d.kv_vs_prefill_diff}`, "ok");
+      if (d.edited_tok_info) {
+        addLog(`TAMPERED final token: ${JSON.stringify(d.edited_tok_info.orig_token)} -> ${JSON.stringify(d.edited_tok_info.forged_token)}`, "err");
+      }
+      resetAuditUI();
+      document.getElementById("auditBtn").disabled = false;
+    } catch (e) {
+      addLog(`Chat error: ${e.message}`, "err");
+    } finally {
+      lastBusy = false;
+      document.getElementById("sendBtn").disabled = false;
+      window.__chatDone = true;
+    }
+  });
+
+  document.getElementById("auditBtn").addEventListener("click", async () => {
+    if (!lastReqId || lastBusy) return;
+    lastBusy = true;
+    window.__auditDone = false;
+    document.getElementById("auditBtn").disabled = true;
+    document.getElementById("sendBtn").disabled = true;
+    const vb = document.getElementById("verdictBox");
+    vb.className = "verdict busy";
+    document.getElementById("verdictTitle").textContent = "REPLAYING & INSPECTING 28-LAYER TRACE ON L4...";
+    document.getElementById("verdictDetail").textContent = `Replaying ${lastReqId} in 1 parallel causal prefill pass and loading the archived experimental TS01 diagnostic trace...`;
+    document.getElementById("verdictTag").textContent = "RUNNING";
+    addLog(`POST /v1/audit/prove {request_id: "${lastReqId}"}`, "info");
+
+    try {
+      const d = await apiPostAudit({ request_id: lastReqId });
+      if (d.error) throw new Error(d.error);
+      const v = d.verdict;
+      const ps = d.prove_stats;
+      updateGpu(d.gpu);
+
+      document.getElementById("rKb").textContent = `${v.proof_kb} KB`;
+      document.getElementById("rPf").textContent = d.replay_verdict ? `${d.replay_verdict.replay_ms} ms` : `${ps.prefill_replay_ms} ms`;
+      document.getElementById("rPr").textContent = `${ps.prover_crypto_ms} ms`;
+      document.getElementById("rVer").textContent = `${v.verify_total_ms} ms`;
+      document.getElementById("rTax").textContent = `0% (Replay)`;
+
+      // Stage 1 & 2
+      const stH = document.getElementById("st-header");
+      stH.className = "stage " + (v.header_digest_matched ? "pass" : "fail");
+      stH.querySelector(".sv").textContent = v.header_digest_matched ? "MATCH" : "FAIL";
+
+      const stE = document.getElementById("st-embed");
+      stE.className = "stage " + (v.embed_ok ? "pass" : "fail");
+      stE.querySelector(".sv").textContent = v.embed_ok ? "EXACT" : "FAIL";
+
+      // Animate real per-layer verification trace smoothly!
+      let passedLayers = 0;
+      for (const lr of v.layers) {
+        await new Promise(res => setTimeout(res, 42));
+        const tile = tiles[lr.layer];
+        if (lr.status === "pass") {
+          passedLayers++;
+          tile.className = "ltile pass";
+          tile.querySelector(".ls").textContent = `${lr.ms} ms`;
+          document.getElementById("layerProgress").textContent = `${passedLayers} / 28 layers verified`;
+          document.getElementById("st-layers").querySelector(".sv").textContent = `${passedLayers * 7} / 196`;
+        } else {
+          tile.className = "ltile fail";
+          tile.querySelector(".ls").textContent = lr.failed_proj || "MISMATCH";
+          document.getElementById("st-layers").className = "stage fail";
+          document.getElementById("st-layers").querySelector(".sv").textContent = `FAIL L${lr.layer}`;
+          break;
+        }
+      }
+
+      if (v.failed_stage !== "layer") {
+        document.getElementById("st-layers").className = "stage pass";
+        document.getElementById("st-layers").querySelector(".sv").textContent = "196 / 196";
+        await new Promise(res => setTimeout(res, 90));
+        const stL = document.getElementById("st-lm");
+        const lmGood = v.lm_head_ok && v.logups_ok;
+        stL.className = "stage " + (lmGood ? "pass" : "fail");
+        stL.querySelector(".sv").textContent = lmGood ? "197 + 3 LUTs" : "FAIL";
+        await new Promise(res => setTimeout(res, 90));
+        const stA = document.getElementById("st-argmax");
+        stA.className = "stage " + (v.argmax_ok ? "pass" : "fail");
+        stA.querySelector(".sv").textContent = v.argmax_ok ? "EXACT" : "FAIL (range_u16)";
+      }
+
+      const rv = d.replay_verdict;
+      const isAccepted = rv ? rv.accepted : v.accepted;
+      const replayTag = rv ? (rv.accepted ? `Replay: EXACT (${rv.replay_ms} ms)` : `Replay: CAUGHT (${rv.failed_check})`) : "";
+      if (isAccepted) {
+        vb.className = "verdict pass";
+        document.getElementById("verdictTitle").textContent = "ACCEPTED — DETERMINISTIC REPLAY MATCHED (0-BIT)";
+        document.getElementById("verdictDetail").textContent = `${replayTag} · Exp. TS01 trace: 28/28 layers (${v.proof_kb} KB)`;
+        document.getElementById("verdictTag").textContent = "ACCEPTED";
+        addLog(`AUDITOR ACCEPTED ${lastReqId} (${replayTag})`, "ok");
+      } else {
+        vb.className = "verdict fail";
+        document.getElementById("verdictTitle").textContent = "REJECTED — DETERMINISTIC REPLAY CAUGHT CHEAT";
+        document.getElementById("verdictDetail").textContent = `${replayTag}${v.failed_check ? " · Exp. TS01 trace: " + v.failed_check : ""}`;
+        document.getElementById("verdictTag").textContent = "REJECTED";
+        addLog(`AUDITOR REJECTED ${lastReqId} -> ${rv ? rv.failed_check : v.failed_check}`, "err");
+      }
+      window.__lastVerdict = v;
+    } catch (e) {
+      addLog(`Audit error: ${e.message}`, "err");
+    } finally {
+      lastBusy = false;
+      document.getElementById("sendBtn").disabled = false;
+      document.getElementById("auditBtn").disabled = false;
+      window.__auditDone = true;
+    }
+  });
+
+  // Helpers exposed for the video recording harness (caption + smooth cursor + click ripple)
+  window.__setCaption = (step, text) => {
+    document.getElementById("capStep").textContent = step;
+    document.getElementById("capText").textContent = text;
+  };
+  window.__moveCursor = (x, y) => {
+    const c = document.getElementById("demoCursor");
+    c.style.left = x + "px";
+    c.style.top = y + "px";
+  };
+  window.__clickRipple = (x, y) => {
+    const r = document.createElement("div");
+    r.className = "ripple";
+    r.style.left = x + "px";
+    r.style.top = y + "px";
+    document.body.appendChild(r);
+    setTimeout(() => r.remove(), 600);
+  };
+
+  if (new URLSearchParams(location.search).get("video") === "1") {
+    document.body.classList.add("video-mode");
+  }
+  initStatus();
+})();
+</script>
+</body>
+</html>

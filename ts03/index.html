@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TokenScope TS03 — Live Browser Zero-Weight Proof Verifier (Full 30-Layer SmolLM2-135M)</title>
+<meta name="description" content="Verify a real 2.38 MiB zero-weight cryptographic proof of full 30-layer SmolLM2-135M-Instruct (134.5M params) inference live in your browser in ~245 ms via Rust WebAssembly — zero GPU, zero downloaded model weights.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root {
+  --bg: #fbfaf7; --fg: #181a1f; --muted: #565d68; --line: #e2dfd7; --card: #ffffff; --subtle: #f4f2ec;
+  --accent: #0b726b; --accent-soft: #e0f2f0;
+  --good: #186b45; --good-bg: #dff2e8;
+  --bad: #b52e24; --bad-bg: #fae1de;
+  --warn: #8c5c0a; --warn-bg: #f8eed1;
+  --display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --body: "Inter", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111317; --fg: #e8e7e2; --muted: #98a0ad; --line: #282c34; --card: #181b21; --subtle: #1e222a;
+    --accent: #4fd1c5; --accent-soft: #123735;
+    --good: #6ed1a0; --good-bg: #143224;
+    --bad: #f28b82; --bad-bg: #3f1d1b;
+    --warn: #e5be62; --warn-bg: #362c11;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14.5px/1.55 var(--body); }
+.wrap { max-width: 1060px; margin: 0 auto; padding: 28px 20px 72px; display: flex; flex-direction: column; gap: 24px; }
+nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 14px; }
+.logo { font: 700 18px var(--display); color: var(--fg); text-decoration: none; display: inline-flex; align-items: center; gap: 9px; }
+.logo-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+.nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
+.nav-links a { font: 500 12.5px var(--mono); color: var(--muted); text-decoration: none; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); }
+.nav-links a:hover, .nav-links a.active { color: var(--fg); border-color: var(--accent); }
+
+.hero { display: flex; flex-direction: column; gap: 10px; }
+.eyebrow { font: 600 11.5px var(--mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
+h1 { font: 700 clamp(1.7rem, 3.6vw, 2.35rem)/1.14 var(--display); margin: 0; letter-spacing: -0.02em; }
+h2 { font: 600 1.18rem var(--display); margin: 0; }
+.lead { font-size: 15px; color: var(--muted); max-width: 880px; margin: 0; }
+
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 11px; }
+@media (max-width: 760px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+.kpi { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 13px 15px; }
+.kpi .k { font: 600 10.5px var(--mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.kpi .v { font: 700 22px/1.2 var(--display); margin-top: 4px; font-variant-numeric: tabular-nums; }
+.kpi .s { font: 11.5px var(--mono); color: var(--muted); margin-top: 2px; }
+
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.badge { display: inline-block; font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: 0.05em; border-radius: 4px; padding: 3px 8px; }
+.badge.good { background: var(--good-bg); color: var(--good); }
+.badge.bad { background: var(--bad-bg); color: var(--bad); }
+.badge.warn { background: var(--warn-bg); color: var(--warn); }
+.badge.accent { background: var(--accent-soft); color: var(--accent); }
+
+.transcript-box {
+  background: var(--subtle); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.prompt-line { font: 14.5px/1.55 var(--body); }
+.prompt-tag { font: 600 11px var(--mono); text-transform: uppercase; color: var(--muted); margin-right: 6px; }
+.gen-span { background: var(--good-bg); color: var(--good); padding: 2px 5px; border-radius: 4px; font-weight: 500; }
+.gen-span.bad { background: var(--bad-bg); color: var(--bad); }
+.digest-line { font: 11.5px var(--mono); color: var(--muted); word-break: break-all; }
+.digest-line strong { color: var(--fg); }
+
+.btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+button {
+  border-radius: 6px; padding: 8px 13px; font: 600 12.5px var(--mono); cursor: pointer;
+  border: 1px solid var(--line); background: var(--subtle); color: var(--fg); transition: border-color 0.12s;
+}
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: #0b1416; border-color: transparent; }
+button.danger { border-color: var(--bad); color: var(--bad); background: var(--bad-bg); }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.verdict-box {
+  border-radius: 8px; padding: 14px 16px; border: 1px solid var(--line); background: var(--subtle);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.verdict-box.good { border-color: var(--good); background: var(--good-bg); }
+.verdict-box.bad { border-color: var(--bad); background: var(--bad-bg); }
+.verdict-title { font: 700 16px var(--display); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.verdict-box.good .verdict-title { color: var(--good); }
+.verdict-box.bad .verdict-title { color: var(--bad); }
+.verdict-meta { font: 12px/1.55 var(--mono); color: var(--fg); opacity: 0.9; }
+
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 800px) { .grid2 { grid-template-columns: 1fr; } }
+.subcard { background: var(--subtle); border: 1px solid var(--line); border-radius: 8px; padding: 13px 15px; display: flex; flex-direction: column; gap: 6px; }
+.subcard h3 { font: 600 13.5px var(--display); margin: 0; }
+.subcard p { margin: 0; font-size: 13px; color: var(--muted); }
+.mono-block {
+  font: 11.5px/1.5 var(--mono); background: var(--card); border: 1px solid var(--line);
+  border-radius: 6px; padding: 10px 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-all;
+}
+
+.dropzone {
+  border: 1.5px dashed var(--line); border-radius: 8px; padding: 12px 14px; text-align: center;
+  font: 12.5px var(--mono); color: var(--muted); cursor: pointer; background: var(--subtle);
+}
+.dropzone:hover { border-color: var(--accent); color: var(--fg); }
+
+footer { border-top: 1px solid var(--line); padding-top: 16px; font: 12px var(--mono); color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+footer a { color: var(--accent); text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <a class="logo" href="../"><span class="logo-dot"></span>TokenScope</a>
+    <div class="nav-links">
+      <a href="../">Home</a>
+      <a class="active" href="./">Live 30L Verifier</a>
+      <a href="../paper/">Paper</a>
+      <a href="../spec/SPEC.md">Spec</a>
+      <a href="https://github.com/ianm199/tokenscope">GitHub</a>
+    </div>
+  </nav>
+
+  <section class="hero">
+    <div class="eyebrow">TS03 Zero-Weight Cryptographic Proof of Inference &middot; Full 30-Layer SmolLM2-135M-Instruct</div>
+    <h1>Verify Full 30-Layer LLM Inference in Your Browser — Zero Weights Downloaded</h1>
+    <p class="lead">
+      Your browser downloads a <code>2.38 MiB</code> cryptographic proof (<code>0 bytes</code> of model weights) and checks all <strong>37,343</strong> algebraic Transformer claims across all 30 layers of <strong>HuggingFaceTB/SmolLM2-135M-Instruct</strong> (<code>134,515,008</code> parameters) in compiled Rust WebAssembly against one hardcoded 32-byte offline weight root.
+    </p>
+  </section>
+
+  <section class="kpis">
+    <div class="kpi"><div class="k">Model Proved</div><div class="v">30L &middot; 134.5M</div><div class="s">SmolLM2-135M-Instruct (GQA 9:3)</div></div>
+    <div class="kpi"><div class="k">Bundled Weights</div><div class="v">0 bytes</div><div class="s">2.38 MiB proof vs 257 MB weights</div></div>
+    <div class="kpi"><div class="k">Browser WASM Verify</div><div class="v" id="kpi-ms">loading…</div><div class="s" id="kpi-claims">36,724 witness + 619 weight claims</div></div>
+    <div class="kpi"><div class="k">Commit-and-Prove Receipt</div><div class="v">256 bytes</div><div class="s">Ed25519 + MLE(logits)(r_fp)</div></div>
+  </section>
+
+  <!-- Panel 1: Live WASM TS03 Zero-Weight Proof Verifier -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>1. Live Rust WebAssembly <code>TS03</code> Proof Verifier (Full 30-Layer SmolLM2-135M)</h2>
+      <span class="badge accent" id="wasm-status">Loading 461 KB WASM…</span>
+    </div>
+
+    <div class="transcript-box">
+      <div class="prompt-line">
+        <span class="prompt-tag">Prompt (5 tok)</span><span id="txt-prompt">The capital of France is</span>
+        <span class="prompt-tag" style="margin-left:10px;">Proved Output (12 tok, S=16)</span><span class="gen-span" id="txt-gen"> Paris.&#10;&#10;The capital of France is Paris.</span>
+      </div>
+      <div class="digest-line">
+        <strong>Pinned 32-Byte Weight Digest:</strong> <span id="txt-digest">8729e7b6316047e91a1610132a56962c935dfc785e6deb47dc115de4182ec926</span>
+      </div>
+      <div class="digest-line">
+        <strong>Protocol:</strong> Rate-1/8 BaseFold PCS over M61 / F<sub>p²</sub> (t=128 fixed queries, ~106-bit query soundness, ~85-bit BCIKS20 fold-phase soundness at N=2<sup>29</sup>) + 4 GKR-LogUp projective rational trees (zero W<sub>inv</sub>) + exact causal-softmax clamping, argmax &amp; embedded <code>eval_fp</code> binding.
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button class="primary" id="btn-honest" disabled>Verify Honest 30L Proof</button>
+      <button class="danger" id="btn-forge" disabled>Attack 1: Forged Output Word</button>
+      <button class="danger" id="btn-swap" disabled>Attack 2: Model Swap (Wrong Digest)</button>
+      <button class="danger" id="btn-flip" disabled>Attack 3: 1-Bit BaseFold Tamper</button>
+      <button class="danger" id="btn-trail" disabled>Attack 4: Trailing Byte</button>
+    </div>
+
+    <div class="verdict-box" id="verdict-box">
+      <div class="verdict-title" id="verdict-title">Initializing Rust/WASM verifier…</div>
+      <div class="verdict-meta" id="verdict-meta">Fetching tokenscope_core.wasm (461 KB) and honest_smollm2_30l.ts03b (2.38 MiB, 0 B weights).</div>
+    </div>
+
+    <label class="dropzone" id="dropzone">
+      Drop or click to verify any custom <code>.ts03b</code> proof bundle locally in Rust WebAssembly
+      <input type="file" id="file-input" accept=".ts03b" style="display:none">
+    </label>
+  </section>
+
+  <!-- Panel 2: Live WebCrypto Ed25519 Commit-and-Prove Receipts & Fraud Proofs -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>2. Commit-and-Prove Signed Receipts (<code>TS03R</code>, 256 Bytes) &amp; Live Fraud Proofs</h2>
+      <span class="badge accent" id="rcpt-status">Native Browser WebCrypto Ed25519</span>
+    </div>
+    <p style="margin:0;color:var(--muted);font-size:13.8px;">
+      Attaching a full proof to every response costs GPU proving time. Commit-and-prove signs a <strong>256-byte</strong> Ed25519 receipt over <code>eval_fp = MLE(logits_q14)(r_fp)</code> on every call (zero stored witness). Any third party can challenge a response after the fact and verify fraud against the pinned <code>TS03</code> proof.
+    </p>
+
+    <div class="btn-row">
+      <button class="primary" id="btn-rcpt-honest" disabled>Inspect Honest Receipt</button>
+      <button class="danger" id="btn-rcpt-l17" disabled>Live Attack: 1-Bit Layer-17 Weight Flip</button>
+      <button class="danger" id="btn-rcpt-int4" disabled>Live Attack: Secret INT4 Downgrade</button>
+    </div>
+
+    <div class="verdict-box" id="rcpt-verdict-box">
+      <div class="verdict-title" id="rcpt-verdict-title">Loading 30L receipt test vectors…</div>
+      <div class="verdict-meta" id="rcpt-verdict-meta"></div>
+    </div>
+
+    <div class="grid2">
+      <div class="subcard">
+        <h3>Signed Receipt Payload (256 B wire)</h3>
+        <div class="mono-block" id="rcpt-json">loading…</div>
+      </div>
+      <div class="subcard">
+        <h3>Browser WebCrypto Ed25519 + Fraud Adjudication</h3>
+        <div class="mono-block" id="rcpt-check">loading…</div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>TokenScope TS03 &middot; Zero-dependency Rust/WASM verifier (<code>crates/tokenscope-core</code>)</span>
+    <span><a href="../">Home</a> &middot; <a href="../paper/">Paper</a> &middot; <a href="https://github.com/ianm199/tokenscope">Source Code</a></span>
+  </footer>
+</div>
+
+<script>
+const PINNED_SMOLLM2_30L_DIGEST = "8729e7b6316047e91a1610132a56962c935dfc785e6deb47dc115de4182ec926";
+const WASM_PATH = "./wasm/tokenscope_core.wasm";
+const BUNDLE_PATH = "./wasm/honest_smollm2_30l.ts03b";
+const META_PATH = "./wasm/honest_smollm2_30l_meta.json";
+const RCPT_PATH = "./wasm/smollm2_30l_receipts_and_attacks.json";
+
+let wasmExports = null;
+let honestBundle = null;
+let meta30 = null;
+let rcptData = null;
+let verified30lRes = null;
+
+function hexToBytes(hex) {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+function runWasmVerify(bytes, expectedDigest) {
+  const { memory, ts_alloc, ts_dealloc, ts_verify_ts03_bundle_with_digest, ts_verify_ts03_bundle, ts_result_ptr } = wasmExports;
+  const bPtr = ts_alloc(bytes.length);
+  new Uint8Array(memory.buffer, bPtr, bytes.length).set(bytes);
+  let outLen = 0;
+  let t0 = performance.now();
+  if (expectedDigest) {
+    const digBytes = new TextEncoder().encode(expectedDigest);
+    const dPtr = ts_alloc(digBytes.length);
+    new Uint8Array(memory.buffer, dPtr, digBytes.length).set(digBytes);
+    t0 = performance.now();
+    outLen = ts_verify_ts03_bundle_with_digest(bPtr, bytes.length, dPtr, digBytes.length);
+    const dt = performance.now() - t0;
+    const json = new TextDecoder().decode(new Uint8Array(memory.buffer, ts_result_ptr(), outLen));
+    ts_dealloc(bPtr, bytes.length);
+    ts_dealloc(dPtr, digBytes.length);
+    return { dt, res: JSON.parse(json) };
+  } else {
+    t0 = performance.now();
+    outLen = ts_verify_ts03_bundle(bPtr, bytes.length);
+    const dt = performance.now() - t0;
+    const json = new TextDecoder().decode(new Uint8Array(memory.buffer, ts_result_ptr(), outLen));
+    ts_dealloc(bPtr, bytes.length);
+    return { dt, res: JSON.parse(json) };
+  }
+}
+
+function showVerdict(label, dt, res, bundleLen) {
+  const box = document.getElementById("verdict-box");
+  const title = document.getElementById("verdict-title");
+  const meta = document.getElementById("verdict-meta");
+  box.className = "verdict-box " + (res.accepted ? "good" : "bad");
+  if (res.accepted) {
+    title.innerHTML = `<span class="badge good">ACCEPTED</span> ${label} (${dt.toFixed(1)} ms in WASM)`;
+    meta.textContent =
+      `bundle=${(bundleLen / 1048576).toFixed(2)} MiB (${bundleLen.toLocaleString()} B) | ` +
+      `bundled_weights=${res.bundled_weight_bytes} B | ` +
+      `claims=${res.main_claims_verified.toLocaleString()} witness + ${res.weight_claims_verified.toLocaleString()} weight | ` +
+      `weight_digest=${res.model_weight_digest}`;
+    document.getElementById("kpi-ms").textContent = `${dt.toFixed(1)} ms`;
+    document.getElementById("kpi-claims").textContent = `${res.main_claims_verified.toLocaleString()} + ${res.weight_claims_verified} claims`;
+  } else {
+    title.innerHTML = `<span class="badge bad">REJECTED</span> ${label} (${dt.toFixed(1)} ms in WASM)`;
+    meta.textContent = `failed_check: ${res.failed_check} | bundled_weights: 0 B`;
+  }
+}
+
+function buildReceiptPayloadBytes(rcpt, promptTokens) {
+  // Exact mirror of encode_receipt_payload() in tokenscope/ts03_receipt.py
+  const magic = new TextEncoder().encode("TS03R\x00\x00\x01");
+  const dig = hexToBytes(rcpt.model_weight_digest);
+  const pHash = hexToBytes(rcpt.prompt_sha256);
+  const total = 8 + 32 + 32 + 4 + 4 + 4 * rcpt.gen_tokens.length + 8 + 16 + 8;
+  const buf = new ArrayBuffer(total);
+  const u8 = new Uint8Array(buf);
+  const dv = new DataView(buf);
+  let off = 0;
+  u8.set(magic, off); off += 8;
+  u8.set(dig, off); off += 32;
+  u8.set(pHash, off); off += 32;
+  dv.setUint32(off, promptTokens.length, true); off += 4;
+  dv.setUint32(off, rcpt.gen_tokens.length, true); off += 4;
+  for (const tok of rcpt.gen_tokens) {
+    dv.setInt32(off, tok, true); off += 4;
+  }
+  dv.setBigUint64(off, BigInt(rcpt.sampling_seed), true); off += 8;
+  dv.setBigUint64(off, BigInt(rcpt.eval_fp_str[0]), true); off += 8;
+  dv.setBigUint64(off, BigInt(rcpt.eval_fp_str[1]), true); off += 8;
+  dv.setBigUint64(off, BigInt(rcpt.timestamp_ms), true); off += 8;
+  return u8;
+}
+
+async function verifyEd25519WebCrypto(pubHex, payloadBytes, sigHex) {
+  const pubRaw = hexToBytes(pubHex);
+  const sigRaw = hexToBytes(sigHex);
+  if (!crypto.subtle) return { supported: false, ok: false };
+  try {
+    const key = await crypto.subtle.importKey("raw", pubRaw, { name: "Ed25519" }, false, ["verify"]);
+    const t0 = performance.now();
+    const ok = await crypto.subtle.verify({ name: "Ed25519" }, key, sigRaw, payloadBytes);
+    return { supported: true, ok, ms: performance.now() - t0 };
+  } catch (e) {
+    return { supported: false, ok: false, err: String(e) };
+  }
+}
+
+async function inspectReceiptMode(mode) {
+  const box = document.getElementById("rcpt-verdict-box");
+  const title = document.getElementById("rcpt-verdict-title");
+  const meta = document.getElementById("rcpt-verdict-meta");
+  const jEl = document.getElementById("rcpt-json");
+  const cEl = document.getElementById("rcpt-check");
+
+  const honest = rcptData.honest_receipt;
+  let rcpt = honest;
+  let desc = "";
+  let extra = "";
+  if (mode === "l17") {
+    rcpt = rcptData.live_l17_1bit_tamper.receipt;
+    desc = `Provider flipped 1 LSB bit in Layer 17 down_proj_w[0, ${rcptData.live_l17_1bit_tamper.weight_coord[1]}]`;
+    extra = `Logits shifted: ${rcptData.live_l17_1bit_tamper.changed_logits.toLocaleString()} / ${rcptData.live_l17_1bit_tamper.total_logits.toLocaleString()}`;
+  } else if (mode === "int4") {
+    rcpt = rcptData.live_int4_downgrade.receipt;
+    desc = `Provider secretly served INT4 weights: output = ${JSON.stringify(rcptData.live_int4_downgrade.gen_text)}`;
+    extra = `Signed output tokens contradict the honest verified TS03 completion (" Paris. ...").`;
+  } else {
+    desc = `Honest provider signed 256-byte TS03R receipt for full 30-layer SmolLM2-135M`;
+    extra = `eval_fp matches the verified TS03 logits tensor bit-for-bit.`;
+  }
+
+  const payload = buildReceiptPayloadBytes(rcpt, meta30.prompt_tokens);
+  const ed = await verifyEd25519WebCrypto(rcpt.provider_pubkey_hex, payload, rcpt.signature_hex);
+  const provenGen = verified30lRes && verified30lRes.accepted ? verified30lRes.gen_tokens : [];
+  const provenFp = verified30lRes && verified30lRes.accepted ? verified30lRes.eval_fp_str : ["?", "?"];
+  const digestMatch = rcpt.model_weight_digest === PINNED_SMOLLM2_30L_DIGEST;
+  const tokensMatch = JSON.stringify(rcpt.gen_tokens) === JSON.stringify(provenGen);
+  const fpMatch = rcpt.eval_fp_str[0] === provenFp[0] && rcpt.eval_fp_str[1] === provenFp[1];
+  const fraudProven = ed.ok && digestMatch && (!tokensMatch || !fpMatch);
+
+  box.className = "verdict-box " + (fraudProven ? "bad" : "good");
+  if (!fraudProven) {
+    title.innerHTML = `<span class="badge good">RECEIPT CONSISTENT</span> Honest 256-Byte TS03R Receipt`;
+  } else {
+    title.innerHTML = `<span class="badge bad">FRAUD CONVICTED</span> Provider's Signed Receipt Contradicts Verified TS03 Proof`;
+  }
+  meta.textContent = `${desc} | ${extra}`;
+
+  jEl.textContent = JSON.stringify({
+    spec_version: rcpt.spec_version,
+    receipt_wire_bytes: rcpt.receipt_wire_bytes,
+    model_weight_digest: rcpt.model_weight_digest.slice(0, 24) + "…",
+    gen_tokens: rcpt.gen_tokens,
+    eval_fp: rcpt.eval_fp_str,
+    provider_pubkey: rcpt.provider_pubkey_hex.slice(0, 24) + "…",
+    ed25519_sig: rcpt.signature_hex.slice(0, 24) + "…",
+  }, null, 2);
+
+  cEl.textContent =
+    `1. WebCrypto Ed25519 verify(pubkey, payload, sig): ` +
+    (ed.supported ? `${ed.ok ? "VALID" : "INVALID"} (${ed.ms.toFixed(2)} ms)\n` : `fallback (${ed.err || "unsupported"})\n`) +
+    `2. Signed gen_tokens == WASM-proven TS03 gen_tokens: ${tokensMatch ? "MATCH" : "MISMATCH -> FRAUD PROVEN"}\n` +
+    `3. Signed eval_fp    == WASM-proven TS03 eval_fp:    ${fpMatch ? "MATCH" : "MISMATCH -> FRAUD PROVEN"}\n` +
+    `   signed eval_fp: (${rcpt.eval_fp_str[0]}, ${rcpt.eval_fp_str[1]})\n` +
+    `   proven eval_fp: (${provenFp[0]}, ${provenFp[1]})\n` +
+    `4. Verdict: ${fraudProven ? "PROVIDER CRYPTOGRAPHICALLY CONVICTED" : "HONEST RECEIPT VERIFIED"}`;
+}
+
+async function init() {
+  try {
+    const [wasmResp, bundleResp, metaResp, rcptResp] = await Promise.all([
+      fetch(WASM_PATH),
+      fetch(BUNDLE_PATH),
+      fetch(META_PATH),
+      fetch(RCPT_PATH),
+    ]);
+    const [wasmBuf, bundleBuf, metaJson, rcptJson] = await Promise.all([
+      wasmResp.arrayBuffer(),
+      bundleResp.arrayBuffer(),
+      metaResp.json(),
+      rcptResp.json(),
+    ]);
+    const { instance } = await WebAssembly.instantiate(wasmBuf, {});
+    wasmExports = instance.exports;
+    honestBundle = new Uint8Array(bundleBuf);
+    meta30 = metaJson;
+    rcptData = rcptJson;
+
+    document.getElementById("wasm-status").textContent = `WASM Ready (${(wasmBuf.byteLength / 1024).toFixed(0)} KB)`;
+    document.getElementById("wasm-status").className = "badge good";
+    document.getElementById("txt-prompt").textContent = meta30.prompt_text;
+    document.getElementById("txt-gen").textContent = meta30.gen_text;
+    document.getElementById("txt-digest").textContent = PINNED_SMOLLM2_30L_DIGEST;
+
+    for (const id of ["btn-honest", "btn-forge", "btn-swap", "btn-flip", "btn-trail", "btn-rcpt-honest", "btn-rcpt-l17", "btn-rcpt-int4"]) {
+      document.getElementById(id).disabled = false;
+    }
+
+    // Run initial honest 30-layer verification live on load against the hardcoded digest!
+    const r0 = runWasmVerify(honestBundle, PINNED_SMOLLM2_30L_DIGEST);
+    verified30lRes = r0.res;
+    showVerdict("Honest Full 30-Layer SmolLM2-135M Proof", r0.dt, r0.res, honestBundle.length);
+    await inspectReceiptMode("honest");
+  } catch (err) {
+    document.getElementById("wasm-status").textContent = "Load Failed";
+    document.getElementById("wasm-status").className = "badge bad";
+    document.getElementById("verdict-title").textContent = "Error loading WASM or proof bundle";
+    document.getElementById("verdict-meta").textContent = String(err);
+  }
+}
+
+document.getElementById("btn-honest").addEventListener("click", () => {
+  const { dt, res } = runWasmVerify(honestBundle, PINNED_SMOLLM2_30L_DIGEST);
+  if (res.accepted) verified30lRes = res;
+  showVerdict("Honest Full 30-Layer SmolLM2-135M Proof", dt, res, honestBundle.length);
+});
+
+document.getElementById("btn-forge").addEventListener("click", () => {
+  const buf = new Uint8Array(honestBundle);
+  // Header layout: 8B magic + 32B arch + 32B weight_root + 32B digest + 4B prompt_len + 4B seq_len + seq_tokens + 4B gen_len + gen_tokens
+  // First gen token 7042 (" Paris") sits at exact little-endian offset 8+32+32+32+4 + 4 + 16*4 + 4 = 180
+  buf[180] ^= 1;
+  const { dt, res } = runWasmVerify(buf, PINNED_SMOLLM2_30L_DIGEST);
+  showVerdict("Attack 1: Forged Output Word (gen_tokens[0] ^= 1)", dt, res, buf.length);
+});
+
+document.getElementById("btn-swap").addEventListener("click", () => {
+  const wrongDigest = "0".repeat(64);
+  const { dt, res } = runWasmVerify(honestBundle, wrongDigest);
+  showVerdict("Attack 2: Model Swap (Pinned Digest Mismatch)", dt, res, honestBundle.length);
+});
+
+document.getElementById("btn-flip").addEventListener("click", () => {
+  const buf = new Uint8Array(honestBundle);
+  buf[buf.length - 41] ^= 1;
+  const { dt, res } = runWasmVerify(buf, PINNED_SMOLLM2_30L_DIGEST);
+  showVerdict("Attack 3: 1-Bit Flip Inside BaseFold Merkle Opening", dt, res, buf.length);
+});
+
+document.getElementById("btn-trail").addEventListener("click", () => {
+  const buf = new Uint8Array(honestBundle.length + 1);
+  buf.set(honestBundle);
+  buf[buf.length - 1] = 0;
+  const { dt, res } = runWasmVerify(buf, PINNED_SMOLLM2_30L_DIGEST);
+  showVerdict("Attack 4: Trailing Byte Appended to Bundle", dt, res, buf.length);
+});
+
+document.getElementById("file-input").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const buf = new Uint8Array(await f.arrayBuffer());
+  const expected = prompt("Enter expected 64-hex model_weight_digest to pin against:", PINNED_SMOLLM2_30L_DIGEST);
+  const { dt, res } = runWasmVerify(buf, expected ? expected.trim() : null);
+  showVerdict(`Custom Bundle (${f.name})`, dt, res, buf.length);
+});
+
+document.getElementById("btn-rcpt-honest").addEventListener("click", () => inspectReceiptMode("honest"));
+document.getElementById("btn-rcpt-l17").addEventListener("click", () => inspectReceiptMode("l17"));
+document.getElementById("btn-rcpt-int4").addEventListener("click", () => inspectReceiptMode("int4"));
+
+init();
+</script>
+</body>
+</html>

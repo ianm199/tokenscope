@@ -1,0 +1,61 @@
+{
+  "model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+  "params": 134515008,
+  "arch": {
+    "n_layers": 30,
+    "D": 576,
+    "D_ffn": 1536,
+    "H": 9,
+    "H_kv": 3,
+    "vocab_size": 49152,
+    "rope_max_pos": 64,
+    "bias_mask": 0
+  },
+  "model_weight_digest": "8729e7b6316047e91a1610132a56962c935dfc785e6deb47dc115de4182ec926",
+  "weight_root": "2a8decffc6b81101f73d1c696fb58098485987e11ef42a59718804cc07d509d4",
+  "prompt_text": "The capital of France is",
+  "prompt_tokens": [
+    504,
+    3575,
+    282,
+    4649,
+    314
+  ],
+  "gen_tokens": [
+    7042,
+    30,
+    198,
+    198,
+    504,
+    3575,
+    282,
+    4649,
+    314,
+    7042,
+    30,
+    198
+  ],
+  "gen_text": " Paris.\n\nThe capital of France is Paris.\n",
+  "full_text": "The capital of France is Paris.\n\nThe capital of France is Paris.\n",
+  "seq_len": 16,
+  "eval_fp": [
+    1349969623341550670,
+    640191421970985365
+  ],
+  "eval_fp_str": [
+    "1349969623341550670",
+    "640191421970985365"
+  ],
+  "bundle_bytes": 2496739,
+  "bundled_weight_bytes": 0,
+  "weight_commit_s": 111.95,
+  "prove_s": 656.13,
+  "stats": {
+    "prove_ms": 655601.11,
+    "main_claims_n": 36724,
+    "inv_claims_n": 0,
+    "weight_claims_n": 619,
+    "w_main_elems": 268435456,
+    "w_wgt_elems": 536870912
+  }
+}

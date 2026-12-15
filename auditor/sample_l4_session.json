@@ -1,0 +1,721 @@
+{
+  "prompt": "Explain in two sentences why associative exact-INT8 arithmetic enables bit-exact LLM replay auditing:",
+  "status": {
+    "ready": true,
+    "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+    "model_digest": "0b68f6c884a6b2faf20f05a29dd00e99d059e9e4b317d1d764ff7c67d948cc01",
+    "n_layers": 28,
+    "projections": 197,
+    "vocab_size": 151936,
+    "load_s": 69.87,
+    "gpu": {
+      "gpu_name": "NVIDIA L4",
+      "gpu_uuid": "GPU-d25dc01a-167e-0f5c-5caa-2d20df76e843",
+      "vram_used_mb": 8746,
+      "vram_total_mb": 23034,
+      "temp_c": 69,
+      "power_w": 39.7
+    }
+  },
+  "scenarios": {
+    "honest": {
+      "chat": {
+        "request_id": "req-honest",
+        "mode": "honest",
+        "text": " \n1. Associative exact-INT8 arithmetic enables bit-exact LLM replay auditing by allowing the exact reconstruction of",
+        "prompt_tokens_n": 21,
+        "gen_tokens_n": 24,
+        "decode_ms": 4680.21,
+        "kv_vs_prefill_diff": 0,
+        "header_model_digest": "0b68f6c884a6b2faf20f05a29dd00e99d059e9e4b317d1d764ff7c67d948cc01",
+        "header_spoofed": false,
+        "edited_tok_info": null,
+        "gpu": {
+          "gpu_name": "NVIDIA L4",
+          "gpu_uuid": "GPU-d25dc01a-167e-0f5c-5caa-2d20df76e843",
+          "vram_used_mb": 8746,
+          "vram_total_mb": 23034,
+          "temp_c": 69,
+          "power_w": 39.4
+        }
+      },
+      "audit": {
+        "request_id": "req-honest",
+        "mode": "honest",
+        "prove_stats": {
+          "prefill_replay_ms": 218.34,
+          "prover_crypto_ms": 665.79,
+          "total_prove_ms": 887.55,
+          "proof_bytes": 686386,
+          "proof_kb": 670.3
+        },
+        "replay_verdict": {
+          "accepted": true,
+          "failed_check": null,
+          "first_mismatch_pos": null,
+          "expected_token": null,
+          "claimed_token": null,
+          "logit_gap_q14": 0,
+          "prompt_tokens_n": 21,
+          "gen_tokens_n": 24,
+          "seq_len_replayed": 44,
+          "temp_q10": 0,
+          "top_p_q14": 16384,
+          "replay_ms": 213.99,
+          "model_digest": "0b68f6c884a6b2faf20f05a29dd00e99d059e9e4b317d1d764ff7c67d948cc01"
+        },
+        "verdict": {
+          "accepted": true,
+          "failed_check": null,
+          "failed_layer": null,
+          "failed_stage": null,
+          "header_digest_matched": true,
+          "embed_ok": true,
+          "layers": [
+            {
+              "layer": 0,
+              "status": "pass",
+              "ms": 4.5
+            },
+            {
+              "layer": 1,
+              "status": "pass",
+              "ms": 4.5
+            },
+            {
+              "layer": 2,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 3,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 4,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 5,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 6,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 7,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 8,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 9,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 10,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 11,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 12,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 13,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 14,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 15,
+              "status": "pass",
+              "ms": 4.3
+            },
+            {
+              "layer": 16,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 17,
+              "status": "pass",
+              "ms": 4.3
+            },
+            {
+              "layer": 18,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 19,
+              "status": "pass",
+              "ms": 4.3
+            },
+            {
+              "layer": 20,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 21,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 22,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 23,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 24,
+              "status": "pass",
+              "ms": 4.3
+            },
+            {
+              "layer": 25,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 26,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 27,
+              "status": "pass",
+              "ms": 4.4
+            }
+          ],
+          "lm_head_ok": true,
+          "logups_ok": true,
+          "argmax_ok": true,
+          "proof_kb": 670.3,
+          "proof_sha256": "ba775524f5a73d15c438264f4f36f939c6af0f6a6320f4cd3b5563b1215a19a0",
+          "proof_hex_preview": "545330311e0300007b226d6f64656c5f6964223a225177656e2f5177656e322e",
+          "verify_total_ms": 160.92
+        },
+        "gpu": {
+          "gpu_name": "NVIDIA L4",
+          "gpu_uuid": "GPU-d25dc01a-167e-0f5c-5caa-2d20df76e843",
+          "vram_used_mb": 8746,
+          "vram_total_mb": 23034,
+          "temp_c": 69,
+          "power_w": 38.9
+        }
+      }
+    },
+    "cheat_int4_l5": {
+      "chat": {
+        "request_id": "req-cheat_in",
+        "mode": "cheat_int4_l5",
+        "text": " Associative exact-INT8 arithmetic enables bit-exact LLM replay auditing by allowing for precise and accurate comparisons of the",
+        "prompt_tokens_n": 21,
+        "gen_tokens_n": 24,
+        "decode_ms": 4618.91,
+        "kv_vs_prefill_diff": 0,
+        "header_model_digest": "0b68f6c884a6b2faf20f05a29dd00e99d059e9e4b317d1d764ff7c67d948cc01",
+        "header_spoofed": true,
+        "edited_tok_info": null,
+        "gpu": {
+          "gpu_name": "NVIDIA L4",
+          "gpu_uuid": "GPU-d25dc01a-167e-0f5c-5caa-2d20df76e843",
+          "vram_used_mb": 8746,
+          "vram_total_mb": 23034,
+          "temp_c": 69,
+          "power_w": 38.5
+        }
+      },
+      "audit": {
+        "request_id": "req-cheat_in",
+        "mode": "cheat_int4_l5",
+        "prove_stats": {
+          "prefill_replay_ms": 214.09,
+          "prover_crypto_ms": 671.84,
+          "total_prove_ms": 889.4,
+          "proof_bytes": 686660,
+          "proof_kb": 670.57
+        },
+        "replay_verdict": {
+          "accepted": false,
+          "failed_check": "token_mismatch_at_pos_0 (expected=715, got=7156)",
+          "first_mismatch_pos": 0,
+          "expected_token": 715,
+          "claimed_token": 7156,
+          "logit_gap_q14": 2375,
+          "prompt_tokens_n": 21,
+          "gen_tokens_n": 24,
+          "seq_len_replayed": 44,
+          "temp_q10": 0,
+          "top_p_q14": 16384,
+          "replay_ms": 214.2,
+          "model_digest": "0b68f6c884a6b2faf20f05a29dd00e99d059e9e4b317d1d764ff7c67d948cc01"
+        },
+        "verdict": {
+          "accepted": false,
+          "failed_check": "L5:gate_proj:public_weight_mismatch",
+          "failed_layer": 5,
+          "failed_stage": "layer",
+          "header_digest_matched": true,
+          "embed_ok": true,
+          "layers": [
+            {
+              "layer": 0,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 1,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 2,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 3,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 4,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 5,
+              "status": "fail",
+              "detail": "L5:gate_proj:public_weight_mismatch",
+              "failed_proj": "gate_proj"
+            }
+          ],
+          "lm_head_ok": null,
+          "logups_ok": null,
+          "argmax_ok": null,
+          "proof_kb": 670.57,
+          "proof_sha256": "a9a03140acfc110835edcec3fab6101238ccd65e368b0132b501608e599060b0",
+          "proof_hex_preview": "54533031280300007b226d6f64656c5f6964223a225177656e2f5177656e322e",
+          "verify_total_ms": 33.18
+        },
+        "gpu": {
+          "gpu_name": "NVIDIA L4",
+          "gpu_uuid": "GPU-d25dc01a-167e-0f5c-5caa-2d20df76e843",
+          "vram_used_mb": 8746,
+          "vram_total_mb": 23034,
+          "temp_c": 69,
+          "power_w": 38.5
+        }
+      }
+    },
+    "cheat_1bit_l17": {
+      "chat": {
+        "request_id": "req-cheat_1b",
+        "mode": "cheat_1bit_l17",
+        "text": " \n1. Associative exact-INT8 arithmetic enables bit-exact LLM replay auditing by allowing the system to accurately",
+        "prompt_tokens_n": 21,
+        "gen_tokens_n": 24,
+        "decode_ms": 4618.2,
+        "kv_vs_prefill_diff": 0,
+        "header_model_digest": "0b68f6c884a6b2faf20f05a29dd00e99d059e9e4b317d1d764ff7c67d948cc01",
+        "header_spoofed": true,
+        "edited_tok_info": null,
+        "gpu": {
+          "gpu_name": "NVIDIA L4",
+          "gpu_uuid": "GPU-d25dc01a-167e-0f5c-5caa-2d20df76e843",
+          "vram_used_mb": 8746,
+          "vram_total_mb": 23034,
+          "temp_c": 69,
+          "power_w": 39.4
+        }
+      },
+      "audit": {
+        "request_id": "req-cheat_1b",
+        "mode": "cheat_1bit_l17",
+        "prove_stats": {
+          "prefill_replay_ms": 216.72,
+          "prover_crypto_ms": 666.31,
+          "total_prove_ms": 886.67,
+          "proof_bytes": 686456,
+          "proof_kb": 670.37
+        },
+        "replay_verdict": {
+          "accepted": false,
+          "failed_check": "token_mismatch_at_pos_21 (expected=4734, got=1849)",
+          "first_mismatch_pos": 21,
+          "expected_token": 4734,
+          "claimed_token": 1849,
+          "logit_gap_q14": 13051,
+          "prompt_tokens_n": 21,
+          "gen_tokens_n": 24,
+          "seq_len_replayed": 44,
+          "temp_q10": 0,
+          "top_p_q14": 16384,
+          "replay_ms": 214.29,
+          "model_digest": "0b68f6c884a6b2faf20f05a29dd00e99d059e9e4b317d1d764ff7c67d948cc01"
+        },
+        "verdict": {
+          "accepted": false,
+          "failed_check": "L17:down_proj:public_weight_mismatch",
+          "failed_layer": 17,
+          "failed_stage": "layer",
+          "header_digest_matched": true,
+          "embed_ok": true,
+          "layers": [
+            {
+              "layer": 0,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 1,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 2,
+              "status": "pass",
+              "ms": 4.3
+            },
+            {
+              "layer": 3,
+              "status": "pass",
+              "ms": 4.3
+            },
+            {
+              "layer": 4,
+              "status": "pass",
+              "ms": 4.3
+            },
+            {
+              "layer": 5,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 6,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 7,
+              "status": "pass",
+              "ms": 4.3
+            },
+            {
+              "layer": 8,
+              "status": "pass",
+              "ms": 4.3
+            },
+            {
+              "layer": 9,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 10,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 11,
+              "status": "pass",
+              "ms": 4.3
+            },
+            {
+              "layer": 12,
+              "status": "pass",
+              "ms": 4.3
+            },
+            {
+              "layer": 13,
+              "status": "pass",
+              "ms": 4.3
+            },
+            {
+              "layer": 14,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 15,
+              "status": "pass",
+              "ms": 4.3
+            },
+            {
+              "layer": 16,
+              "status": "pass",
+              "ms": 4.3
+            },
+            {
+              "layer": 17,
+              "status": "fail",
+              "detail": "L17:down_proj:public_weight_mismatch",
+              "failed_proj": "down_proj"
+            }
+          ],
+          "lm_head_ok": null,
+          "logups_ok": null,
+          "argmax_ok": null,
+          "proof_kb": 670.37,
+          "proof_sha256": "ec9c2c5d7861167c1ce673712657e21d2bc333cb61209774a46af156da555184",
+          "proof_hex_preview": "545330311c0300007b226d6f64656c5f6964223a225177656e2f5177656e322e",
+          "verify_total_ms": 86.77
+        },
+        "gpu": {
+          "gpu_name": "NVIDIA L4",
+          "gpu_uuid": "GPU-d25dc01a-167e-0f5c-5caa-2d20df76e843",
+          "vram_used_mb": 8746,
+          "vram_total_mb": 23034,
+          "temp_c": 69,
+          "power_w": 38.8
+        }
+      }
+    },
+    "cheat_last_token": {
+      "chat": {
+        "request_id": "req-cheat_la",
+        "mode": "cheat_last_token",
+        "text": " \n1. Associative exact-INT8 arithmetic enables bit-exact LLM replay auditing by allowing the exact reconstruction al",
+        "prompt_tokens_n": 21,
+        "gen_tokens_n": 24,
+        "decode_ms": 4652.14,
+        "kv_vs_prefill_diff": 0,
+        "header_model_digest": "0b68f6c884a6b2faf20f05a29dd00e99d059e9e4b317d1d764ff7c67d948cc01",
+        "header_spoofed": false,
+        "edited_tok_info": {
+          "orig_token": " of",
+          "forged_token": " al",
+          "orig_id": 315,
+          "forged_id": 452
+        },
+        "gpu": {
+          "gpu_name": "NVIDIA L4",
+          "gpu_uuid": "GPU-d25dc01a-167e-0f5c-5caa-2d20df76e843",
+          "vram_used_mb": 8746,
+          "vram_total_mb": 23034,
+          "temp_c": 70,
+          "power_w": 40.5
+        }
+      },
+      "audit": {
+        "request_id": "req-cheat_la",
+        "mode": "cheat_last_token",
+        "prove_stats": {
+          "prefill_replay_ms": 214.94,
+          "prover_crypto_ms": 666.58,
+          "total_prove_ms": 884.98,
+          "proof_bytes": 686386,
+          "proof_kb": 670.3
+        },
+        "replay_verdict": {
+          "accepted": false,
+          "failed_check": "token_mismatch_at_pos_23 (expected=315, got=452)",
+          "first_mismatch_pos": 23,
+          "expected_token": 315,
+          "claimed_token": 452,
+          "logit_gap_q14": 257782,
+          "prompt_tokens_n": 21,
+          "gen_tokens_n": 24,
+          "seq_len_replayed": 44,
+          "temp_q10": 0,
+          "top_p_q14": 16384,
+          "replay_ms": 217.89,
+          "model_digest": "0b68f6c884a6b2faf20f05a29dd00e99d059e9e4b317d1d764ff7c67d948cc01"
+        },
+        "verdict": {
+          "accepted": false,
+          "failed_check": "range_u16_logup_violation (scale_overflow_or_argmax_forgery)",
+          "failed_layer": null,
+          "failed_stage": "argmax",
+          "header_digest_matched": true,
+          "embed_ok": true,
+          "layers": [
+            {
+              "layer": 0,
+              "status": "pass",
+              "ms": 4.5
+            },
+            {
+              "layer": 1,
+              "status": "pass",
+              "ms": 4.5
+            },
+            {
+              "layer": 2,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 3,
+              "status": "pass",
+              "ms": 4.5
+            },
+            {
+              "layer": 4,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 5,
+              "status": "pass",
+              "ms": 4.5
+            },
+            {
+              "layer": 6,
+              "status": "pass",
+              "ms": 4.5
+            },
+            {
+              "layer": 7,
+              "status": "pass",
+              "ms": 4.5
+            },
+            {
+              "layer": 8,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 9,
+              "status": "pass",
+              "ms": 4.5
+            },
+            {
+              "layer": 10,
+              "status": "pass",
+              "ms": 4.5
+            },
+            {
+              "layer": 11,
+              "status": "pass",
+              "ms": 4.5
+            },
+            {
+              "layer": 12,
+              "status": "pass",
+              "ms": 4.5
+            },
+            {
+              "layer": 13,
+              "status": "pass",
+              "ms": 4.5
+            },
+            {
+              "layer": 14,
+              "status": "pass",
+              "ms": 4.5
+            },
+            {
+              "layer": 15,
+              "status": "pass",
+              "ms": 4.5
+            },
+            {
+              "layer": 16,
+              "status": "pass",
+              "ms": 4.5
+            },
+            {
+              "layer": 17,
+              "status": "pass",
+              "ms": 4.5
+            },
+            {
+              "layer": 18,
+              "status": "pass",
+              "ms": 4.5
+            },
+            {
+              "layer": 19,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 20,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 21,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 22,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 23,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 24,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 25,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 26,
+              "status": "pass",
+              "ms": 4.4
+            },
+            {
+              "layer": 27,
+              "status": "pass",
+              "ms": 4.4
+            }
+          ],
+          "lm_head_ok": true,
+          "logups_ok": false,
+          "argmax_ok": false,
+          "proof_kb": 670.3,
+          "proof_sha256": "50dbf081f9380dd35a9fddffd9879cb74a92245d7491994cff8021730d287797",
+          "proof_hex_preview": "545330311e0300007b226d6f64656c5f6964223a225177656e2f5177656e322e",
+          "verify_total_ms": 162.73
+        },
+        "gpu": {
+          "gpu_name": "NVIDIA L4",
+          "gpu_uuid": "GPU-d25dc01a-167e-0f5c-5caa-2d20df76e843",
+          "vram_used_mb": 8746,
+          "vram_total_mb": 23034,
+          "temp_c": 70,
+          "power_w": 40.5
+        }
+      }
+    }
+  }
+}

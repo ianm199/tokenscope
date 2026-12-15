@@ -1,0 +1,26 @@
+{
+  "model_id": "Qwen/Qwen2.5-7B-Instruct",
+  "best_sq_config": "sq_a0.70_novo",
+  "best_sq_params": {
+    "alpha": 0.7,
+    "fold_v_o": false,
+    "fold_up_down": true,
+    "fold_lm_head": true
+  },
+  "wikitext2_full_test_ppl_exact_int8": 8.637,
+  "mmlu_500": {
+    "bf16_correct": 360,
+    "bf16_pct": 72.0,
+    "exact_int8_correct": 351,
+    "exact_int8_pct": 70.2
+  },
+  "live_server_7b": {
+    "honest_replay_ms": 39.79,
+    "honest_tok_per_sec": 30.87,
+    "honest_finish_reason": "stop",
+    "early_truncation_caught": "early_truncation (got=16, expected_max=32)",
+    "output_forgery_caught": "claimed_stop_without_eos",
+    "stochastic_t07_p09_accepted": true,
+    "stochastic_t07_p09_replay_ms": 47.55
+  }
+}

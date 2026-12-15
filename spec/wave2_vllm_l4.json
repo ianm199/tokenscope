@@ -1,0 +1,43 @@
+{
+  "vllm_version": "0.35.0",
+  "gpu": "NVIDIA L4",
+  "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+  "registration_api": "vllm.ModelRegistry.register_model('Qwen2ForCausalLM', TokenScopeVllmQwen2ForCausalLM)",
+  "engine_constraints": {
+    "dtype": "float32",
+    "max_model_len": 1024,
+    "max_num_seqs": 1,
+    "enforce_eager": true,
+    "generation_config": "vllm",
+    "sampling": "greedy (temperature=0.0)",
+    "weights": "raw_unfolded_exact_int8"
+  },
+  "vllm_est_input_toks_s": 58.44,
+  "vllm_est_output_toks_s": 103.89,
+  "vllm_wall_s": 0.62,
+  "matches_standalone_l4_digest": true,
+  "matches_standalone_l4_gen_tokens": true,
+  "all_replay_accepted": true,
+  "completions": [
+    {
+      "prompt": "Explain in two sentences why associative exact-INT8 arithmetic enables bit-exact LLM replay auditing:",
+      "prompt_tokens_n": 21,
+      "gen_tokens_n": 32,
+      "text": " Associative exact-INT8 arithmetic allows for precise bit-level comparisons, enabling the verification of replayed LLMs without the need for complex algorithms or additional hardware",
+      "replay_accepted": true,
+      "replay_ms": 34.25,
+      "all_tokens_exact_match": true,
+      "model_digest": "56f95d1e6d815df9a524adfbaaf57b34a56e5d4c44cec54a9baa950a1914fdf2"
+    },
+    {
+      "prompt": "What is 17 * 23? Show the answer directly:",
+      "prompt_tokens_n": 15,
+      "gen_tokens_n": 32,
+      "text": " 391. To find the product of 17 and 23, we can use the standard multiplication method. Here's the step-by-step",
+      "replay_accepted": true,
+      "replay_ms": 33.45,
+      "all_tokens_exact_match": true,
+      "model_digest": "56f95d1e6d815df9a524adfbaaf57b34a56e5d4c44cec54a9baa950a1914fdf2"
+    }
+  ]
+}
