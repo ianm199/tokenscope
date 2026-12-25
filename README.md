@@ -1,6 +1,6 @@
 # TokenScope has moved
 
-It is now one project in [ai-compute-verification](https://github.com/ianm199/ai-compute-verification), in the
-[`tokenscope`](https://github.com/ianm199/ai-compute-verification/tree/main/tokenscope) folder. The code, history and releases are all there.
+It is now in the [`compute-verification/tokenscope`](https://github.com/ianm199/ai-safety-experiments/tree/main/compute-verification/tokenscope) folder of
+[ai-safety-experiments](https://github.com/ianm199/ai-safety-experiments). The code, history and releases are all there.
 
-This repository only forwards old page addresses to the [new site](https://ianm199.github.io/ai-compute-verification/).
+This repository only forwards old page addresses to the [new site](https://ianm199.github.io/ai-safety-experiments/).
